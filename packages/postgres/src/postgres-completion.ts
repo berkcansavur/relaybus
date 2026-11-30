@@ -56,14 +56,14 @@ export class PostgresCompletion<TTransaction> extends LeaseSettlement<LaneLease>
       return this.#changed(completion.reschedule, [
         ...fence,
         change.availableAt.toISOString(),
-        JSON.stringify(change.error),
+        errorJson(change.error),
         change.now.toISOString(),
       ]);
     }
     if (change.kind === 'bury') {
       return this.#changed(completion.bury, [
         ...fence,
-        JSON.stringify(change.error),
+        errorJson(change.error),
         change.now.toISOString(),
       ]);
     }
@@ -132,4 +132,15 @@ function issuedLeases(
     }
   });
   return issued;
+}
+
+/**
+ * The error as JSON text that `jsonb` accepts: PostgreSQL refuses a NUL (`\u0000`) and a lone
+ * surrogate in a JSON string, and a handler error message may carry either (echoed input). Each
+ * becomes U+FFFD, so the delivery can still be rescheduled or buried.
+ */
+function errorJson(error: unknown): string {
+  return JSON.stringify(error, (_key, value: unknown) =>
+    typeof value === 'string' ? value.replace(/[\0\p{Cs}]/gu, '\uFFFD') : value,
+  );
 }
