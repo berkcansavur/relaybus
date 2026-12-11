@@ -26,6 +26,9 @@ import { RelayBusLogger } from '@relaybus/core';
 import { TransactionIsolationLevel } from '@relaybus/core';
 
 // @public
+export function createPostgresMoveSql(input: PostgresMoveOptions): string;
+
+// @public
 export function createPostgresSchemaSql(options?: PostgresSchemaOptions): string;
 
 // @public
@@ -142,6 +145,13 @@ export interface PostgresIsolatedTransactionOptions {
 }
 
 // @public
+export interface PostgresMoveOptions {
+    readonly from: PostgresSchemaOptions;
+    readonly handlers: readonly string[];
+    readonly to: PostgresSchemaOptions;
+}
+
+// @public
 export interface PostgresNames {
     // (undocumented)
     readonly completionHistory: boolean;
@@ -204,6 +214,7 @@ export type PostgresRow = Readonly<Record<string, unknown>>;
 // @public
 export interface PostgresSchemaOptions {
     readonly completionHistory?: boolean;
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@relaybus/postgres" does not have an export "schema"
     readonly laneScope?: string;
     readonly schema?: string;
     readonly tablePrefix?: string;
@@ -235,33 +246,33 @@ export function resolvePostgresNames(options?: PostgresSchemaOptions): PostgresN
 // dist/index.d.ts:24:5 - (ae-undocumented) Missing documentation for "verifiesCommit".
 // dist/index.d.ts:25:5 - (ae-undocumented) Missing documentation for "transaction".
 // dist/index.d.ts:37:5 - (ae-undocumented) Missing documentation for "query".
-// dist/index.d.ts:71:5 - (ae-undocumented) Missing documentation for "schema".
-// dist/index.d.ts:72:5 - (ae-undocumented) Missing documentation for "quotedSchema".
-// dist/index.d.ts:73:5 - (ae-undocumented) Missing documentation for "events".
-// dist/index.d.ts:76:5 - (ae-undocumented) Missing documentation for "deliveries".
-// dist/index.d.ts:77:5 - (ae-undocumented) Missing documentation for "keySequences".
-// dist/index.d.ts:86:5 - (ae-undocumented) Missing documentation for "completionHistory".
-// dist/index.d.ts:182:5 - (ae-undocumented) Missing documentation for "pool".
-// dist/index.d.ts:183:5 - (ae-undocumented) Missing documentation for "connectionString".
-// dist/index.d.ts:184:5 - (ae-undocumented) Missing documentation for "poolConfig".
-// dist/index.d.ts:185:5 - (ae-undocumented) Missing documentation for "executor".
-// dist/index.d.ts:189:5 - (ae-undocumented) Missing documentation for "connectionString".
-// dist/index.d.ts:192:5 - (ae-undocumented) Missing documentation for "pool".
-// dist/index.d.ts:193:5 - (ae-undocumented) Missing documentation for "executor".
-// dist/index.d.ts:197:5 - (ae-undocumented) Missing documentation for "executor".
-// dist/index.d.ts:210:5 - (ae-undocumented) Missing documentation for "connectionString".
-// dist/index.d.ts:211:5 - (ae-undocumented) Missing documentation for "poolConfig".
-// dist/index.d.ts:213:1 - (ae-undocumented) Missing documentation for "PostgresEventStoreOptions".
-// dist/index.d.ts:310:5 - (ae-undocumented) Missing documentation for "extendLease".
-// dist/index.d.ts:311:5 - (ae-undocumented) Missing documentation for "complete".
-// dist/index.d.ts:312:5 - (ae-undocumented) Missing documentation for "completeMany".
-// dist/index.d.ts:313:5 - (ae-undocumented) Missing documentation for "reschedule".
-// dist/index.d.ts:314:5 - (ae-undocumented) Missing documentation for "bury".
-// dist/index.d.ts:329:5 - (ae-undocumented) Missing documentation for "listDeliveries".
-// dist/index.d.ts:330:5 - (ae-undocumented) Missing documentation for "requeue".
-// dist/index.d.ts:341:5 - (ae-undocumented) Missing documentation for "statistics".
-// dist/index.d.ts:356:5 - (ae-undocumented) Missing documentation for "name".
-// dist/index.d.ts:357:5 - (ae-undocumented) Missing documentation for "code".
+// dist/index.d.ts:74:5 - (ae-undocumented) Missing documentation for "schema".
+// dist/index.d.ts:75:5 - (ae-undocumented) Missing documentation for "quotedSchema".
+// dist/index.d.ts:76:5 - (ae-undocumented) Missing documentation for "events".
+// dist/index.d.ts:79:5 - (ae-undocumented) Missing documentation for "deliveries".
+// dist/index.d.ts:80:5 - (ae-undocumented) Missing documentation for "keySequences".
+// dist/index.d.ts:89:5 - (ae-undocumented) Missing documentation for "completionHistory".
+// dist/index.d.ts:208:5 - (ae-undocumented) Missing documentation for "pool".
+// dist/index.d.ts:209:5 - (ae-undocumented) Missing documentation for "connectionString".
+// dist/index.d.ts:210:5 - (ae-undocumented) Missing documentation for "poolConfig".
+// dist/index.d.ts:211:5 - (ae-undocumented) Missing documentation for "executor".
+// dist/index.d.ts:215:5 - (ae-undocumented) Missing documentation for "connectionString".
+// dist/index.d.ts:218:5 - (ae-undocumented) Missing documentation for "pool".
+// dist/index.d.ts:219:5 - (ae-undocumented) Missing documentation for "executor".
+// dist/index.d.ts:223:5 - (ae-undocumented) Missing documentation for "executor".
+// dist/index.d.ts:236:5 - (ae-undocumented) Missing documentation for "connectionString".
+// dist/index.d.ts:237:5 - (ae-undocumented) Missing documentation for "poolConfig".
+// dist/index.d.ts:239:1 - (ae-undocumented) Missing documentation for "PostgresEventStoreOptions".
+// dist/index.d.ts:336:5 - (ae-undocumented) Missing documentation for "extendLease".
+// dist/index.d.ts:337:5 - (ae-undocumented) Missing documentation for "complete".
+// dist/index.d.ts:338:5 - (ae-undocumented) Missing documentation for "completeMany".
+// dist/index.d.ts:339:5 - (ae-undocumented) Missing documentation for "reschedule".
+// dist/index.d.ts:340:5 - (ae-undocumented) Missing documentation for "bury".
+// dist/index.d.ts:355:5 - (ae-undocumented) Missing documentation for "listDeliveries".
+// dist/index.d.ts:356:5 - (ae-undocumented) Missing documentation for "requeue".
+// dist/index.d.ts:367:5 - (ae-undocumented) Missing documentation for "statistics".
+// dist/index.d.ts:382:5 - (ae-undocumented) Missing documentation for "name".
+// dist/index.d.ts:383:5 - (ae-undocumented) Missing documentation for "code".
 
 // (No @packageDocumentation comment for this package)
 
@@ -277,6 +288,7 @@ type  PostgresEventStoreSettings
 type  PostgresExecutor
 type  PostgresExecutorOptions
 type  PostgresIsolatedTransactionOptions
+type  PostgresMoveOptions
 type  PostgresNames
 type  PostgresParameter
 type  PostgresPoolOptions
@@ -287,6 +299,7 @@ type  PostgresWakeUp
 value PgExecutor
 value PostgresEventStore
 value ReconcileFailedError
+value createPostgresMoveSql
 value createPostgresSchemaSql
 value createPostgresSchemaStatements
 value resolvePostgresNames

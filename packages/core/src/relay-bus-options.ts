@@ -159,7 +159,9 @@ export interface RelayBusOptions<TTransaction = unknown> {
   /**
    * Hooks for logging and metrics. The hooks an observer implements are read when the bus is
    * created; the newer ones (`onPublishFinished` and the other timed hooks) are skipped entirely,
-   * clock reads included, when no observer implements them.
+   * clock reads included, when no observer implements them. Default: one observer that logs each
+   * dead-lettered delivery to `logger.error`, so a delivery that gave up is never silent; pass your
+   * own list (`[]` for none) to replace it.
    */
   readonly observers?: readonly RelayBusObserver[];
   /**

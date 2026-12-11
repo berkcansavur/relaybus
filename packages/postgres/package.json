@@ -103,6 +103,8 @@
   },
   "files": [
     "dist",
+    "etc/schema.sql",
+    "etc/schema-all-options.sql",
     "README.md",
     "LICENSE"
   ],

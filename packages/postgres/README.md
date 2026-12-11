@@ -137,18 +137,18 @@ const store = new PostgresEventStore({ executor: createPrismaExecutor(prisma), p
 
 ## Options
 
-| Option                                   | Default               | Meaning                                                                                                                                 |
-| ---------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `pool` / `connectionString` / `executor` | required, exactly one | How to reach the database. With `executor`, `pool` may be given too (see above).                                                        |
-| `poolConfig`                             | none                  | Extra `pg` pool settings when `connectionString` is used.                                                                               |
-| `schema`                                 | `'public'`            | Schema of the tables. Created by `setup()` when it is not `public`.                                                                     |
-| `tablePrefix`                            | `'relaybus_'`         | Tables are `<prefix>events`, `<prefix>deliveries`, `<prefix>key_sequences`, `<prefix>lanes`.                                            |
-| `completionHistory`                      | `false`               | Keep an append-only record of completed deliveries (`<prefix>completed_deliveries`). Same value in every process.                       |
-| `purgeBatchSize`                         | `1000`                | Deliveries deleted per transaction by `purge`.                                                                                          |
-| `logger`                                 | `console`             | Receives idle-connection errors of a pool the store created itself.                                                                     |
-| `preparedStatements`                     | `true`                | Prepare the statements the store repeats once per connection. `false` behind PgBouncer < 1.21 in transaction mode.                      |
-| `wakeUp`                                 | `'notify'`            | `'notify'`: coalesced `NOTIFY` + `LISTEN` wake other processes. `'poll'`: no notifications, other processes poll.                       |
-| `laneScope`                              | `'default'`           | Lanes of the service when several services share the tables; see [Lane scopes](#lane-scopes). Same value in every process of a service. |
+| Option                                   | Default               | Meaning                                                                                                                                     |
+| ---------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pool` / `connectionString` / `executor` | required, exactly one | How to reach the database. With `executor`, `pool` may be given too (see above).                                                            |
+| `poolConfig`                             | none                  | Extra `pg` pool settings when `connectionString` is used.                                                                                   |
+| `schema`                                 | `'public'`            | Schema of the tables. Created by `setup()` when it is not `public`.                                                                         |
+| `tablePrefix`                            | `'relaybus_'`         | Tables are `<prefix>events`, `<prefix>deliveries`, `<prefix>key_sequences`, `<prefix>lanes`.                                                |
+| `completionHistory`                      | `false`               | Keep an append-only record of completed deliveries (`<prefix>completed_deliveries`). Same value in every process.                           |
+| `purgeBatchSize`                         | `1000`                | Deliveries deleted per transaction by `purge`.                                                                                              |
+| `logger`                                 | `console`             | Receives idle-connection errors of a pool the store created itself.                                                                         |
+| `preparedStatements`                     | `true`                | Prepare the statements the store repeats once per connection. `false` behind PgBouncer < 1.21 in transaction mode.                          |
+| `wakeUp`                                 | `'notify'`            | `'notify'`: coalesced `NOTIFY` + `LISTEN` wake other processes. `'poll'`: no notifications, other processes poll.                           |
+| `laneScope`                              | `'default'`           | Lanes of the service when several services share the tables; see [Lane scopes](#lane-scopes). Prefer [own tables](#one-outbox-per-service). |
 
 **Pool errors.** A pool created from `connectionString` gets an `error` listener that logs through `logger`
 (`[PostgresEventStore](connect) Idle connection failed ...`); `pg` then replaces the dead connection, so a failover
@@ -190,6 +190,46 @@ own: it orders by `created_at`, so on a large `deliveries` table combine it with
 to the dead or pending rows, or add the index you need. `deliveries.id` uses the `C` collation so id tie-breaks are the
 same on every database. The tables are created with aggressive autovacuum settings
 (`autovacuum_vacuum_scale_factor = 0.02`): deleted deliveries leave dead tuples that autovacuum reclaims.
+
+## One outbox per service
+
+Give every service its own tables: its own `schema` (or `tablePrefix`) in the database it already uses. Services that
+share one set of tables share its lanes, its indexes, its vacuum and its notifications, so a backlog, a slow handler or
+a long transaction of one service delays the others, and `statistics()`, `listDeliveries`, `requeue` and `purge` mix
+their work. Own tables cost nothing extra: one schema per service, created by `setup()` or by
+`createPostgresSchemaSql({ schema })` in your migrations.
+
+```ts
+new PostgresEventStore({ pool, schema: 'orders_outbox' });
+```
+
+A service that already runs on shared tables moves out in three steps, with no downtime:
+
+1. Create the service's tables (`setup()` of the new version does it, or run `createPostgresSchemaSql({ schema })`).
+2. Deploy the service with its own `schema`. From then on it publishes to and dispatches from its own tables; the old
+   processes keep dispatching the shared tables until they stop.
+3. Once the old processes are gone, move what they left behind, the pending and dead deliveries of the service's
+   handlers, with their events and key sequences. Run it again whenever you like: it is one atomic statement and a
+   second run moves only what is left.
+
+```ts
+import { createPostgresMoveSql } from '@relaybus/postgres';
+
+const sql = createPostgresMoveSql({
+  from: {}, // the shared tables: "public".relaybus_*
+  to: { schema: 'orders_outbox' },
+  handlers: ['orders.send-confirmation', 'orders.reserve-stock'], // every handler id of the service
+});
+await pool.query(sql); // one row: moved_deliveries, moved_events, moved_key_sequences, removed_events
+```
+
+The statement skips a delivery that a live lease holds in flight; each moved delivery gets the lane of its key in the
+new tables, and the key's sequence continues there. Deliveries of other handlers, completed history and events that
+other services' deliveries still need stay in the shared tables. Per-key order holds across the move when no process
+publishes a key to both sets of tables at once; a rolling deploy publishes to both for its duration, so for handlers
+that need strict per-key order, stop the old version, move, then start the new one.
+
+Lane scopes, below, only keep services on shared tables from waiting for each other's lanes; prefer own tables.
 
 ## Lane scopes
 

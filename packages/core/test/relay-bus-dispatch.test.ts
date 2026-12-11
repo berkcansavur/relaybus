@@ -3,7 +3,10 @@ import {
   HandlerTimeoutError,
   InMemoryEventStore,
   NonRetryableError,
+  RelayBus,
   type EventEnvelope,
+  type InMemoryTransaction,
+  type RelayBusObserver,
 } from '@relaybus/core';
 import { Dispatcher } from '../src/dispatcher.js';
 import { HandlerRegistry } from '../src/handler-registry.js';
@@ -100,6 +103,32 @@ describe('retries and dead letters', () => {
       ['dead', 1],
       ['dead', 1],
     ]);
+  });
+
+  it('logs a dead-lettered delivery when no observers are given, and stays silent with an empty list', async () => {
+    const deadLines = async (observers?: readonly RelayBusObserver[]): Promise<number> => {
+      const logger = createLogger();
+      const bus = new RelayBus<InMemoryTransaction>({
+        store: new InMemoryEventStore(),
+        logger,
+        transactionMode: 'optional',
+        ...(observers === undefined ? {} : { observers }),
+      });
+      bus.subscribe(
+        OrderPlaced,
+        () => {
+          throw new NonRetryableError('invalid order');
+        },
+        { id: 'h' },
+      );
+      await bus.publish(new OrderPlaced({ orderId: '1' }));
+      await bus.runOnce();
+      return logger.error.mock.calls.filter(([line]) =>
+        line.startsWith('[relaybus](onDeliveryDead) Delivery dead-lettered | handler=h'),
+      ).length;
+    };
+    expect(await deadLines()).toBe(1);
+    expect(await deadLines([])).toBe(0);
   });
 
   it('records the class name and code of a relaybus error in the dead letter and the observer event', async () => {
