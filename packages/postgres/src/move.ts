@@ -87,7 +87,9 @@ function movingCtes(source: Names, handlerList: string): string {
 
 /**
  * Inserts the events, merging the moved handlers into the handler list of an event the destination
- * already has, and raises the key sequences of the destination to at least those of the source.
+ * already has, copies the completion time of each moved event (purge keeps an event with completed
+ * work until it is old enough), and raises the key sequences of the destination to at least those of
+ * the source.
  */
 function eventCtes(source: Names, target: Names): string {
   return `moved_events AS (
@@ -102,6 +104,14 @@ function eventCtes(source: Names, target: Names): string {
     SELECT DISTINCT merged.handler FROM unnest(existing.handlers || EXCLUDED.handlers) AS merged (handler) ORDER BY 1
   )
   RETURNING existing.id
+), moved_completions AS (
+  INSERT INTO ${target.eventCompletions} AS existing (event_id, completed_at)
+  SELECT completion.event_id, completion.completed_at
+  FROM ${source.eventCompletions} AS completion
+  JOIN moving_handlers ON moving_handlers.event_id = completion.event_id
+  ORDER BY completion.event_id
+  ON CONFLICT (event_id) DO UPDATE SET completed_at = GREATEST(existing.completed_at, EXCLUDED.completed_at)
+  RETURNING existing.event_id
 ), moved_sequences AS (
   INSERT INTO ${target.keySequences} AS existing (key, sequence)
   SELECT key_sequence.key, key_sequence.sequence

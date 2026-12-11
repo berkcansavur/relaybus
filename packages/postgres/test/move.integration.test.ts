@@ -344,7 +344,7 @@ describe('moving a service out of shared tables', () => {
     expect(rows.map((row) => row.attempts)).toEqual([1]);
   });
 
-  it('lists a handler that already completed on the moved event, so a republish does not run it again', async () => {
+  it('lists a handler that already completed on the moved event and keeps its completion time, so a republish does not run it again', async () => {
     const shared = uniqueSchema();
     const own = uniqueSchema();
     const sharedStore = store(shared);
@@ -359,6 +359,13 @@ describe('moving a service out of shared tables', () => {
       1,
     );
 
+    const completedAt = `SELECT event_id, completed_at FROM "%s".relaybus_event_completions`;
+    const { rows: sharedCompletions } = await database.pool.query(
+      completedAt.replace('%s', shared),
+    );
+    const { rows: ownCompletions } = await database.pool.query(completedAt.replace('%s', own));
+    expect(sharedCompletions).toHaveLength(1);
+    expect(ownCompletions).toEqual(sharedCompletions);
     expect(await drain(ownStore, ['reservations.a', 'reservations.b'], 'new')).toEqual([
       `reservations.b:${event.id}`,
     ]);
