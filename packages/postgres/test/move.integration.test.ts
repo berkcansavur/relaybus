@@ -302,6 +302,48 @@ describe('moving a service out of shared tables', () => {
     }
   });
 
+  it('leaves the followers of a key whose head a live lease holds, and moves them in order later', async () => {
+    const shared = uniqueSchema();
+    const own = uniqueSchema();
+    const sharedStore = store(shared);
+    const ownStore = store(own);
+    await sharedStore.setup();
+    await ownStore.setup();
+    const head = createEnvelope({ key: 'reservation-4' });
+    const follower = createEnvelope({ key: 'reservation-4' });
+    await publish(sharedStore, head, ['reservations.reminder']);
+    await publish(sharedStore, follower, ['reservations.reminder']);
+    const [held] = await claim(sharedStore, ['reservations.reminder'], 'old-pod');
+    expect(held!.event.id).toBe(head.id);
+
+    expect((await move(shared, own, ['reservations.reminder'])).moved_deliveries).toBe(0);
+    await sharedStore.release(held!, new Date());
+    expect((await move(shared, own, ['reservations.reminder'])).moved_deliveries).toBe(2);
+
+    const first = await claim(ownStore, ['reservations.reminder'], 'new');
+    expect(first.map((delivery) => delivery.event.id)).toEqual([head.id]);
+  });
+
+  it('counts the attempt of a delivery whose lease expired in flight', async () => {
+    const shared = uniqueSchema();
+    const own = uniqueSchema();
+    const sharedStore = store(shared);
+    await sharedStore.setup();
+    await store(own).setup();
+    await publish(sharedStore, createEnvelope(), ['reservations.reminder']);
+    expect(await claim(sharedStore, ['reservations.reminder'], 'crashed-pod')).toHaveLength(1);
+    await database.pool.query(
+      `UPDATE "${shared}".relaybus_lanes SET lease_expires_at = now() - interval '1 second' WHERE lease_owner = 'crashed-pod'`,
+    );
+
+    expect((await move(shared, own, ['reservations.reminder'])).moved_deliveries).toBe(1);
+
+    const { rows } = await database.pool.query<{ attempts: number }>(
+      `SELECT attempts FROM "${own}".relaybus_deliveries`,
+    );
+    expect(rows.map((row) => row.attempts)).toEqual([1]);
+  });
+
   it('rejects the same tables, a scoped destination and no handlers', () => {
     expect(() =>
       createPostgresMoveSql({ from: { schema: 'a' }, to: { schema: 'a' }, handlers: ['h'] }),

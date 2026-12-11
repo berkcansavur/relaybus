@@ -34,19 +34,36 @@ function validate(source: Names, target: Names): void {
 }
 
 /**
- * The deliveries to move, locked, and their handlers per event. A delivery in a lane's in-flight list
- * under a live lease stays: its worker is running it. The lanes are fenced before this runs, so the
- * in-flight lists are final for the statement.
+ * The deliveries of `handlers` in the in-flight lists of the source lanes: `held` under a live lease
+ * (a worker is running them), `lost` under an expired one (their worker is gone, and its attempt is
+ * charged as a lane takeover would). The lanes are fenced before this runs, so the lists are final.
+ */
+function inFlightCtes(source: Names, handlerList: string): string {
+  const flying = (lease: string): string => `SELECT delivery.id, delivery.handler, delivery.key
+  FROM ${source.lanes} AS lane
+  CROSS JOIN LATERAL unnest(lane.in_flight) AS flying (id)
+  JOIN ${source.deliveries} AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'
+  WHERE delivery.handler = ANY (${handlerList}) AND ${lease}`;
+  return `held AS MATERIALIZED (
+  ${flying('lane.lease_expires_at > now()')}
+), lost AS MATERIALIZED (
+  ${flying('(lane.lease_expires_at IS NULL OR lane.lease_expires_at <= now())')}
+)`;
+}
+
+/**
+ * The deliveries to move, locked, and their handlers per event. A held delivery stays, and so does
+ * every delivery of its handler and key: moving a follower would let it run before its predecessor.
  */
 function movingCtes(source: Names, handlerList: string): string {
-  return `moving AS MATERIALIZED (
-  SELECT delivery.*
+  return `${inFlightCtes(source, handlerList)}, moving AS MATERIALIZED (
+  SELECT delivery.*, delivery.id IN (SELECT lost.id FROM lost) AS lost
   FROM ${source.deliveries} AS delivery
   WHERE delivery.handler = ANY (${handlerList})
     AND delivery.status IN ('pending', 'dead')
+    AND delivery.id NOT IN (SELECT held.id FROM held)
     AND NOT EXISTS (
-      SELECT 1 FROM ${source.lanes} AS lane
-      WHERE lane.lane = delivery.lane AND delivery.id = ANY (lane.in_flight) AND lane.lease_expires_at > now()
+      SELECT 1 FROM held WHERE held.handler = delivery.handler AND held.key = delivery.key
     )
   FOR UPDATE OF delivery
 ), moving_handlers AS MATERIALIZED (
@@ -93,8 +110,8 @@ function deliveryCtes(source: Names, target: Names): string {
   return `moved_deliveries AS (
   INSERT INTO ${target.deliveries}
     (id, event_id, handler, lane, claims, status, attempts, available_at, last_error, key, sequence, created_at, updated_at)
-  SELECT moving.id, moving.event_id, moving.handler, ${laneExpression('moving.key', 'moving.event_id')}, moving.claims,
-    moving.status, moving.attempts, moving.available_at, moving.last_error, moving.key, moving.sequence,
+  SELECT moving.id, moving.event_id, moving.handler, ${laneExpression('moving.key', 'moving.event_id')},
+    moving.claims + moving.lost::int, moving.status, moving.attempts + moving.lost::int, moving.available_at, moving.last_error, moving.key, moving.sequence,
     moving.created_at, moving.updated_at
   FROM moving
   WHERE NOT EXISTS (
@@ -121,9 +138,12 @@ function deliveryCtes(source: Names, target: Names): string {
  * result has the counts. It can run again: a second run moves only what was published since.
  *
  * It first locks the shared `lanes` table, which holds every worker of every service on those tables
- * from claiming or completing until it commits (publishing goes on), and then moves with a fresh
- * snapshot: no worker can pick a delivery while it moves. A delivery a live lease holds in flight stays
- * until its worker is done; run the script again once the service's old processes are gone.
+ * from claiming or completing until it commits (publishing goes on), and the destination's events and
+ * key sequences, which holds publishing to the destination; then it moves with a fresh snapshot, so no
+ * worker picks a delivery and no publish adds a handler while it moves. A delivery a live lease holds in
+ * flight stays until its worker is done, and so does every delivery of its handler and key behind it;
+ * run the script again once the service's old processes are gone. A delivery in flight under an expired
+ * lease moves with its lost attempt counted, as a lane takeover would count it.
  *
  * Every moved delivery gets the lane of its key in the destination. Completed history, and the events
  * themselves, stay in `from`: other services' deliveries may still need an event, and `purge` deletes
@@ -139,6 +159,7 @@ export function createPostgresMoveSql({ from, to, handlers }: PostgresMoveOption
   }
   const handlerList = `ARRAY[${handlers.map(literal).join(', ')}]::text[]`;
   return `LOCK TABLE ${source.lanes} IN EXCLUSIVE MODE;
+LOCK TABLE ${target.keySequences}, ${target.events} IN SHARE ROW EXCLUSIVE MODE;
 WITH ${movingCtes(source, handlerList)}, ${eventCtes(source, target)}, ${deliveryCtes(source, target)}
 SELECT
   (SELECT count(*) FROM removed)::int AS removed_deliveries,

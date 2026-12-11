@@ -224,9 +224,10 @@ await pool.query(sql); // one query, one transaction; the last result has remove
 ```
 
 Or save it to a file and run `psql --single-transaction -f move.sql`. The script first locks the shared `lanes` table,
-so every worker on the shared tables waits to claim or complete until it commits (publishing goes on); run it when a
-pause of that length is fine. It skips a delivery that a live lease holds in flight; each moved delivery gets the lane
-of its key in the new tables, and the key's sequence continues there. A delivery whose handler the new tables already
+so every worker on the shared tables waits to claim or complete until it commits, and the new tables' events, so
+publishing to them waits too; run it when a pause of that length is fine. It skips a delivery that a live lease holds
+in flight, and the deliveries of its key behind it; a delivery whose lease expired in flight moves with that attempt
+counted. Each moved delivery gets the lane of its key in the new tables, and the key's sequence continues there. A delivery whose handler the new tables already
 list for its event (a duplicate from the rolling deploy) is deleted, not copied. Deliveries of other handlers,
 completed history and the events stay in the shared tables; `purge` deletes events nothing references. Per-key order holds across the move when no process
 publishes a key to both sets of tables at once; a rolling deploy publishes to both for its duration, so for handlers
