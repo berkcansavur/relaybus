@@ -73,16 +73,16 @@ async function drain(
 }
 
 interface MoveCounts {
+  readonly removed_deliveries: number;
   readonly moved_deliveries: number;
   readonly moved_events: number;
   readonly moved_key_sequences: number;
-  readonly removed_events: number;
 }
 
 async function move(shared: string, own: string, handlers: readonly string[]): Promise<MoveCounts> {
   const sql = createPostgresMoveSql({ from: { schema: shared }, to: { schema: own }, handlers });
-  const { rows } = await database.pool.query<MoveCounts>(sql);
-  return rows[0]!;
+  const results = (await database.pool.query(sql)) as unknown as { rows: MoveCounts[] }[];
+  return results.at(-1)!.rows[0]!;
 }
 
 async function count(schema: string, table: string): Promise<number> {
@@ -112,10 +112,10 @@ describe('moving a service out of shared tables', () => {
     const counts = await move(shared, own, ['reservations.reminder', "reservations.it's-quoted"]);
 
     expect(counts).toEqual({
+      removed_deliveries: 4,
       moved_deliveries: 4,
       moved_events: 4,
       moved_key_sequences: 2,
-      removed_events: 3,
     });
     expect(
       await drain(ownStore, ['reservations.reminder', "reservations.it's-quoted"], 'new'),
@@ -224,6 +224,82 @@ describe('moving a service out of shared tables', () => {
     expect(await drain(ownStore, ['reservations.reminder'], 'new')).toEqual([
       `reservations.reminder:${event.id}`,
     ]);
+  });
+
+  it('deletes a duplicate the new tables already have instead of failing on it', async () => {
+    const shared = uniqueSchema();
+    const own = uniqueSchema();
+    const sharedStore = store(shared);
+    const ownStore = store(own);
+    await sharedStore.setup();
+    await ownStore.setup();
+    const event = createEnvelope({ key: 'reservation-2' });
+    await publish(sharedStore, event, ['reservations.reminder']);
+    await publish(ownStore, event, ['reservations.reminder']);
+
+    expect(await move(shared, own, ['reservations.reminder'])).toMatchObject({
+      removed_deliveries: 1,
+      moved_deliveries: 0,
+    });
+    expect(await drain(ownStore, ['reservations.reminder'], 'new')).toEqual([
+      `reservations.reminder:${event.id}`,
+    ]);
+    expect(await count(shared, 'deliveries')).toBe(0);
+  });
+
+  it('merges the handlers of an event moved in two runs, so a republish runs neither again', async () => {
+    const shared = uniqueSchema();
+    const own = uniqueSchema();
+    const sharedStore = store(shared);
+    const ownStore = store(own);
+    await sharedStore.setup();
+    await ownStore.setup();
+    const event = createEnvelope();
+    await publish(sharedStore, event, ['reservations.a', 'reservations.b']);
+    const [held] = await claim(sharedStore, ['reservations.b'], 'old-pod');
+
+    expect((await move(shared, own, ['reservations.a', 'reservations.b'])).moved_deliveries).toBe(
+      1,
+    );
+    await sharedStore.release(held!, new Date());
+    expect((await move(shared, own, ['reservations.a', 'reservations.b'])).moved_deliveries).toBe(
+      1,
+    );
+
+    const { rows } = await database.pool.query<{ handlers: string[] }>(
+      `SELECT handlers FROM "${own}".relaybus_events WHERE id = $1`,
+      [event.id],
+    );
+    expect(rows[0]!.handlers).toEqual(['reservations.a', 'reservations.b']);
+    expect(await drain(ownStore, ['reservations.a', 'reservations.b'], 'new')).toHaveLength(2);
+    await publish(ownStore, event, ['reservations.a', 'reservations.b']);
+    expect(await drain(ownStore, ['reservations.a', 'reservations.b'], 'new')).toEqual([]);
+  });
+
+  it('waits for a claim that holds a lane of the shared tables before it picks anything', async () => {
+    const shared = uniqueSchema();
+    const own = uniqueSchema();
+    const sharedStore = store(shared);
+    await sharedStore.setup();
+    await store(own).setup();
+    await publish(sharedStore, createEnvelope(), ['reservations.reminder']);
+    const claimer = await database.pool.connect();
+    try {
+      await claimer.query('BEGIN');
+      await claimer.query(
+        `SELECT lane FROM "${shared}".relaybus_lanes WHERE lane = 0 FOR NO KEY UPDATE`,
+      );
+      let settled = false;
+      const moving = move(shared, own, ['reservations.reminder']).finally(() => {
+        settled = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(settled).toBe(false);
+      await claimer.query('COMMIT');
+      expect((await moving).moved_deliveries).toBe(1);
+    } finally {
+      claimer.release();
+    }
   });
 
   it('rejects the same tables, a scoped destination and no handlers', () => {

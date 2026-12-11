@@ -209,7 +209,7 @@ A service that already runs on shared tables moves out in three steps, with no d
 2. Deploy the service with its own `schema`. From then on it publishes to and dispatches from its own tables; the old
    processes keep dispatching the shared tables until they stop.
 3. Once the old processes are gone, move what they left behind, the pending and dead deliveries of the service's
-   handlers, with their events and key sequences. Run it again whenever you like: it is one atomic statement and a
+   handlers, with their events and key sequences. Run it again whenever you like: it runs in one transaction and a
    second run moves only what is left.
 
 ```ts
@@ -220,12 +220,15 @@ const sql = createPostgresMoveSql({
   to: { schema: 'orders_outbox' },
   handlers: ['orders.send-confirmation', 'orders.reserve-stock'], // every handler id of the service
 });
-await pool.query(sql); // one row: moved_deliveries, moved_events, moved_key_sequences, removed_events
+await pool.query(sql); // one query, one transaction; the last result has removed_deliveries, moved_deliveries, ...
 ```
 
-The statement skips a delivery that a live lease holds in flight; each moved delivery gets the lane of its key in the
-new tables, and the key's sequence continues there. Deliveries of other handlers, completed history and events that
-other services' deliveries still need stay in the shared tables. Per-key order holds across the move when no process
+Or save it to a file and run `psql --single-transaction -f move.sql`. The script first locks the shared `lanes` table,
+so every worker on the shared tables waits to claim or complete until it commits (publishing goes on); run it when a
+pause of that length is fine. It skips a delivery that a live lease holds in flight; each moved delivery gets the lane
+of its key in the new tables, and the key's sequence continues there. A delivery whose handler the new tables already
+list for its event (a duplicate from the rolling deploy) is deleted, not copied. Deliveries of other handlers,
+completed history and the events stay in the shared tables; `purge` deletes events nothing references. Per-key order holds across the move when no process
 publishes a key to both sets of tables at once; a rolling deploy publishes to both for its duration, so for handlers
 that need strict per-key order, stop the old version, move, then start the new one.
 
