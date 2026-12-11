@@ -52,8 +52,11 @@ function inFlightCtes(source: Names, handlerList: string): string {
 }
 
 /**
- * The deliveries to move, locked, and their handlers per event. A held delivery stays, and so does
- * every delivery of its handler and key: moving a follower would let it run before its predecessor.
+ * The deliveries to move, locked, and per event the handlers of the service the destination lists:
+ * the moved ones and the ones that already completed, so a republish to the destination runs neither
+ * again; a handler with a delivery left behind is not listed, so a later run still moves it. A held
+ * delivery stays, and so does every delivery of its handler and key: moving a follower would let it
+ * run before its predecessor.
  */
 function movingCtes(source: Names, handlerList: string): string {
   return `${inFlightCtes(source, handlerList)}, moving AS MATERIALIZED (
@@ -67,9 +70,18 @@ function movingCtes(source: Names, handlerList: string): string {
     )
   FOR UPDATE OF delivery
 ), moving_handlers AS MATERIALIZED (
-  SELECT moving.event_id, array_agg(DISTINCT moving.handler ORDER BY moving.handler) AS handlers
-  FROM moving
-  GROUP BY moving.event_id
+  SELECT event.id AS event_id, ARRAY(
+    SELECT DISTINCT listed.handler FROM unnest(event.handlers) AS listed (handler)
+    WHERE listed.handler = ANY (${handlerList})
+      AND NOT EXISTS (
+        SELECT 1 FROM ${source.deliveries} AS staying
+        WHERE staying.event_id = event.id AND staying.handler = listed.handler
+          AND staying.status IN ('pending', 'dead') AND staying.id NOT IN (SELECT moving.id FROM moving)
+      )
+    ORDER BY 1
+  ) AS handlers
+  FROM ${source.events} AS event
+  WHERE event.id IN (SELECT moving.event_id FROM moving)
 )`;
 }
 
@@ -119,7 +131,7 @@ function deliveryCtes(source: Names, target: Names): string {
     WHERE known.id = moving.event_id AND moving.handler = ANY (known.handlers)
   )
   ORDER BY moving.event_id, moving.handler
-  ON CONFLICT DO NOTHING
+  ON CONFLICT (event_id, handler) DO NOTHING
   RETURNING id
 ), removed AS (
   DELETE FROM ${source.deliveries} AS delivery

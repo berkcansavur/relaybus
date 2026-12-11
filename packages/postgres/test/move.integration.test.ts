@@ -344,6 +344,45 @@ describe('moving a service out of shared tables', () => {
     expect(rows.map((row) => row.attempts)).toEqual([1]);
   });
 
+  it('lists a handler that already completed on the moved event, so a republish does not run it again', async () => {
+    const shared = uniqueSchema();
+    const own = uniqueSchema();
+    const sharedStore = store(shared);
+    const ownStore = store(own);
+    await sharedStore.setup();
+    await ownStore.setup();
+    const event = createEnvelope();
+    await publish(sharedStore, event, ['reservations.a', 'reservations.b']);
+    expect(await drain(sharedStore, ['reservations.a'], 'old-pod')).toHaveLength(1);
+
+    expect((await move(shared, own, ['reservations.a', 'reservations.b'])).moved_deliveries).toBe(
+      1,
+    );
+
+    expect(await drain(ownStore, ['reservations.a', 'reservations.b'], 'new')).toEqual([
+      `reservations.b:${event.id}`,
+    ]);
+    await publish(ownStore, event, ['reservations.a', 'reservations.b']);
+    expect(await drain(ownStore, ['reservations.a', 'reservations.b'], 'new')).toEqual([]);
+  });
+
+  it('rolls back when a different delivery in the new tables has the same id', async () => {
+    const shared = uniqueSchema();
+    const own = uniqueSchema();
+    const sharedStore = store(shared);
+    const ownStore = store(own);
+    await sharedStore.setup();
+    await ownStore.setup();
+    await publish(sharedStore, createEnvelope(), ['reservations.reminder']);
+    await publish(ownStore, createEnvelope(), ['reservations.other']);
+    await database.pool.query(
+      `UPDATE "${own}".relaybus_deliveries SET id = (SELECT id FROM "${shared}".relaybus_deliveries)`,
+    );
+
+    await expect(move(shared, own, ['reservations.reminder'])).rejects.toThrow(/duplicate key/);
+    expect(await count(shared, 'deliveries')).toBe(1);
+  });
+
   it('rejects the same tables, a scoped destination and no handlers', () => {
     expect(() =>
       createPostgresMoveSql({ from: { schema: 'a' }, to: { schema: 'a' }, handlers: ['h'] }),
