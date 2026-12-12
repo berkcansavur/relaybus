@@ -262,37 +262,67 @@ describe('interleavings of two statements of one call', () => {
 });
 
 describe('claim with nothing pending', () => {
-  it('reads the deliveries table once, not once per free lane', async () => {
+  /** A store whose free-lane claims each run in a transaction of their own, recording the scans they made on the deliveries table. */
+  async function createScanCountingStore(): Promise<{
+    store: PostgresEventStore;
+    schema: string;
+    scans: Array<{ seq: number; idx: number }>;
+  }> {
     const schema = uniqueSchema();
     const inner = new PgExecutor(database.pool);
-    const deliveryScans: number[] = [];
+    const scans: Array<{ seq: number; idx: number }> = [];
     const executor: PostgresExecutor<PoolClient> = {
       transaction: (work) => inner.transaction(work),
       query: (sql, parameters, transaction) =>
         transaction === undefined && sql.includes('free_lanes AS MATERIALIZED')
-          ? // Runs the claim in a transaction of its own to read the scans it made on the deliveries table.
-            inner.transaction(async (client) => {
+          ? inner.transaction(async (client) => {
               const result = await inner.query(sql, parameters, client);
-              const [scans] = await inner.query(
-                `SELECT (coalesce(seq_scan, 0) + coalesce(idx_scan, 0))::text AS scans
+              const [row] = await inner.query(
+                `SELECT coalesce(seq_scan, 0)::int AS seq, coalesce(idx_scan, 0)::int AS idx
                  FROM pg_stat_xact_user_tables WHERE schemaname = $1 AND relname = 'relaybus_deliveries'`,
                 [schema],
                 client,
               );
-              deliveryScans.push(Number(scans?.['scans'] ?? 0));
+              scans.push({ seq: Number(row?.['seq'] ?? 0), idx: Number(row?.['idx'] ?? 0) });
               return result;
             })
           : inner.query(sql, parameters, transaction),
     };
     const store = new PostgresEventStore({ executor, schema });
     await store.setup();
+    return { store, schema, scans };
+  }
+
+  it('reads the deliveries table a few times, not once per free lane', async () => {
+    const { store, scans } = await createScanCountingStore();
 
     expect(await claim(store, ['h'], 'worker-1')).toEqual([]);
     // A handful of fixed reads; without the check for any pending delivery first, one more per lane (over 256).
-    expect(deliveryScans).toHaveLength(1);
-    expect(deliveryScans[0]).toBeLessThan(32);
+    expect(scans).toHaveLength(1);
+    expect(scans[0]!.seq + scans[0]!.idx).toBeLessThan(32);
 
     await append(store, [{ event: createEnvelope({ key: 'k' }), handlers: ['h'] }]);
     expect(await claim(store, ['h'], 'worker-1')).toHaveLength(1);
+  });
+
+  it('does not scan past retained dead letters to find the pending deliveries behind them', async () => {
+    const { store, schema, scans } = await createScanCountingStore();
+    await append(store, [{ event: createEnvelope({ key: 'k' }), handlers: ['h'] }]);
+    await database.pool.query(`DELETE FROM "${schema}".relaybus_deliveries`);
+    // Dead letters first in the heap, then deliveries due only later: the claim finds nothing to run.
+    for (const [status, availableAt] of [
+      ['dead', 'now()'],
+      ['pending', "now() + interval '1 day'"],
+    ]) {
+      await database.pool.query(
+        `INSERT INTO "${schema}".relaybus_deliveries (id, event_id, handler, lane, status, available_at, created_at, updated_at)
+         SELECT '${status}-' || n, event.id, '${status}-' || n, n % 256, '${status}', ${availableAt}, now(), now()
+         FROM "${schema}".relaybus_events AS event, generate_series(1, 50000) AS n`,
+      );
+    }
+    await database.pool.query(`ANALYZE "${schema}".relaybus_deliveries`);
+
+    expect(await claim(store, ['h'], 'worker-1')).toEqual([]);
+    expect(scans).toEqual([{ seq: 0, idx: expect.any(Number) }]);
   });
 });
