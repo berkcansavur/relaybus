@@ -137,18 +137,18 @@ const store = new PostgresEventStore({ executor: createPrismaExecutor(prisma), p
 
 ## Options
 
-| Option                                   | Default               | Meaning                                                                                                                                     |
-| ---------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pool` / `connectionString` / `executor` | required, exactly one | How to reach the database. With `executor`, `pool` may be given too (see above).                                                            |
-| `poolConfig`                             | none                  | Extra `pg` pool settings when `connectionString` is used.                                                                                   |
-| `schema`                                 | `'public'`            | Schema of the tables. Created by `setup()` when it is not `public`.                                                                         |
-| `tablePrefix`                            | `'relaybus_'`         | Tables are `<prefix>events`, `<prefix>deliveries`, `<prefix>key_sequences`, `<prefix>lanes`.                                                |
-| `completionHistory`                      | `false`               | Keep an append-only record of completed deliveries (`<prefix>completed_deliveries`). Same value in every process.                           |
-| `purgeBatchSize`                         | `1000`                | Deliveries deleted per transaction by `purge`.                                                                                              |
-| `logger`                                 | `console`             | Receives idle-connection errors of a pool the store created itself.                                                                         |
-| `preparedStatements`                     | `true`                | Prepare the statements the store repeats once per connection. `false` behind PgBouncer < 1.21 in transaction mode.                          |
-| `wakeUp`                                 | `'notify'`            | `'notify'`: coalesced `NOTIFY` + `LISTEN` wake other processes. `'poll'`: no notifications, other processes poll.                           |
-| `laneScope`                              | `'default'`           | Lanes of the service when several services share the tables; see [Lane scopes](#lane-scopes). Prefer [own tables](#one-outbox-per-service). |
+| Option                                   | Default               | Meaning                                                                                                            |
+| ---------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `pool` / `connectionString` / `executor` | required, exactly one | How to reach the database. With `executor`, `pool` may be given too (see above).                                   |
+| `poolConfig`                             | none                  | Extra `pg` pool settings when `connectionString` is used.                                                          |
+| `schema`                                 | `'public'`            | Schema of the tables. Created by `setup()` when it is not `public`.                                                |
+| `tablePrefix`                            | `'relaybus_'`         | Tables are `<prefix>events`, `<prefix>deliveries`, `<prefix>key_sequences`, `<prefix>lanes`.                       |
+| `completionHistory`                      | `false`               | Keep an append-only record of completed deliveries (`<prefix>completed_deliveries`). Same value in every process.  |
+| `purgeBatchSize`                         | `1000`                | Deliveries deleted per transaction by `purge`.                                                                     |
+| `logger`                                 | `console`             | Receives idle-connection errors of a pool the store created itself.                                                |
+| `preparedStatements`                     | `true`                | Prepare the statements the store repeats once per connection. `false` behind PgBouncer < 1.21 in transaction mode. |
+| `wakeUp`                                 | `'notify'`            | `'notify'`: coalesced `NOTIFY` + `LISTEN` wake other processes. `'poll'`: no notifications, other processes poll.  |
+| `laneScope`                              | `'default'`           | Lanes of the service when several services share the tables; see [Lane scopes](#lane-scopes).                      |
 
 **Pool errors.** A pool created from `connectionString` gets an `error` listener that logs through `logger`
 (`[PostgresEventStore](connect) Idle connection failed ...`); `pg` then replaces the dead connection, so a failover
@@ -184,24 +184,37 @@ A delivery row is inserted once and deleted once when it completes. Claiming, re
 update it: they update the lane row (claim, renewal) or delete the delivery (completion), so the indexed columns of a
 delivery are written exactly once, at publish. Indexes on `deliveries`: `(lane, available_at, id) WHERE status = 'pending'`
 (claim and statistics), `(lane, handler, key, sequence) WHERE key IS NOT NULL AND status = 'pending'` (ordering check
-and the blocked-key claim), the unique `(event_id, handler)`, and partial indexes for purging dead deliveries (and
-completed ones left by 0.1.0); on `events`, `(created_at, id)` for the purge sweep. `listDeliveries` has no index of its
+and the blocked-key claim), the unique `(event_id, handler)`, `(lane, updated_at, id) WHERE status = 'dead'` (purging
+a store's own dead deliveries without reading other scopes'), and a partial index for purging completed ones left by
+0.1.0; on `events`, `(created_at, id)` for the purge sweep. `listDeliveries` has no index of its
 own: it orders by `created_at`, so on a large `deliveries` table combine it with `status`/`handler`, which keeps the scan
 to the dead or pending rows, or add the index you need. `deliveries.id` uses the `C` collation so id tie-breaks are the
 same on every database. The tables are created with aggressive autovacuum settings
 (`autovacuum_vacuum_scale_factor = 0.02`): deleted deliveries leave dead tuples that autovacuum reclaims.
 
-## One outbox per service
+## Several services, one outbox
 
-Give every service its own tables: its own `schema` (or `tablePrefix`) in the database it already uses. Services that
-share one set of tables share its lanes, its indexes, its vacuum and its notifications, so a backlog, a slow handler or
-a long transaction of one service delays the others, and `statistics()`, `listDeliveries`, `requeue` and `purge` mix
-their work. Own tables cost nothing extra: one schema per service, created by `setup()` or by
-`createPostgresSchemaSql({ schema })` in your migrations.
+Services that use one database share one set of tables: there is no table per service, per flow or per event type.
+Give every service its own `laneScope` (for example `laneScope: 'orders'`). Each scope gets 256 lanes of its own, its
+deliveries go only to those lanes and its workers lease only those lanes, so a backlog, a slow handler or a failing
+handler of one service never holds the lanes of another. Retries, dead letters and per-key order are per handler, so
+handler ids must be unique across the services that share the tables (prefix them with the service, as in
+`orders.send-confirmation`). See [Lane scopes](#lane-scopes) for the rules.
 
 ```ts
-new PostgresEventStore({ pool, schema: 'orders_outbox' });
+new PostgresEventStore({ pool, laneScope: 'orders' });
 ```
+
+`statistics()`, `listDeliveries`, `requeue` and `purge` of a store see only its own lanes, so one service never counts,
+lists, requeues or deletes another's deliveries, and a worker with nothing due reads only the lanes of its scope that
+hold pending deliveries. The services still share the tables' indexes, vacuum and notifications, and the completion
+history and the events, which carry no lane: the shortest `retention.completed` of the services sharing the tables
+bounds both. A service on another database gets its own tables there by itself.
+
+### Moving a service to other tables
+
+`schema` and `tablePrefix` put the tables elsewhere. You do not need them to keep services apart; use them only when a
+service must leave the shared tables, for example when it moves to another database.
 
 A service that already runs on shared tables moves out in three steps, with no downtime:
 
@@ -233,8 +246,6 @@ completed history and the events stay in the shared tables; `purge` deletes even
 publishes a key to both sets of tables at once; a rolling deploy publishes to both for its duration, so for handlers
 that need strict per-key order, stop the old version, move, then start the new one.
 
-Lane scopes, below, only keep services on shared tables from waiting for each other's lanes; prefer own tables.
-
 ## Lane scopes
 
 Services that share one set of tables (one `tablePrefix`) also share its 256 lanes: a worker that leases a lane holds
@@ -263,7 +274,10 @@ for each other's leases.
 - Allocating the block takes a connection of its own (it runs under an advisory lock in its own transaction). With a
   pool of one connection, call `setup()` (or allocate the block beforehand, see below) before publishing inside a
   transaction. Once the block exists, a publish inside a transaction looks it up in that transaction.
-- Statistics, `listDeliveries`, `requeue`, `purge` and notifications stay table-wide.
+- `statistics()`, `listDeliveries`, `requeue` and `purge` cover the store's own lanes: the block of a scoped store,
+  lanes 0-255 of the default scope. Dead letters a service left in the default lanes before the move are listed and
+  requeued through a store of the default scope. The completion history, orphaned events and notifications stay
+  table-wide.
 - Roll out in two steps: first run 1.2.0 or newer in every process with the default scope (1.1.0 and older scan all
   lanes and reject lease tokens of lanes above 255), then set `laneScope`.
 
@@ -301,6 +315,18 @@ SELECT (start.first + block_lane)::smallint, 'orders'
 FROM (SELECT GREATEST(max(lane)::int + 1, 256) AS first FROM "public"."relaybus_lanes") AS start
 CROSS JOIN generate_series(0, 255) AS block_lane
 WHERE NOT EXISTS (SELECT 1 FROM "public"."relaybus_lanes" WHERE scope = 'orders');
+```
+
+Since 1.3.1 the dead-letter index starts with the lane, so a store purges its own dead letters without reading other
+scopes'. `setup()` drops the old `deliveries_dead_idx` and then builds `deliveries_dead_lane_idx`, each in a transaction of its
+own; the build blocks writes to `deliveries` while it runs, and rebuilds the index when a failed concurrent build left
+it invalid. 1.3.0 instances see the upgraded schema as current and keep running. On a large table swap the indexes beforehand
+without blocking, and `setup()` finds nothing left to do:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "relaybus_deliveries_dead_lane_idx"
+  ON "public"."relaybus_deliveries" (lane, updated_at, id) WHERE status = 'dead';
+DROP INDEX CONCURRENTLY IF EXISTS "public"."relaybus_deliveries_dead_idx";
 ```
 
 ## Upgrading from 0.1.0

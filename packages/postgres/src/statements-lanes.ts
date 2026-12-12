@@ -1,5 +1,5 @@
 import type { PostgresNames } from './names.js';
-import { laneInScope } from './sql-fragments.js';
+import { laneInScope, laneInScopeWithPending } from './sql-fragments.js';
 import { CandidateStatements } from './statements-candidates.js';
 import {
   CLAIM_SCAN_WINDOW,
@@ -138,7 +138,8 @@ export class LaneStatements {
     const lanes = this.#names.lanes;
     return `), free_lanes AS MATERIALIZED (
   -- The oldest due delivery of each free lane: one index probe per free lane, bounded by the due time,
-  -- so deliveries scheduled for later are never read.
+  -- so deliveries scheduled for later are never read. A range of lanes with nothing pending (an idle
+  -- store, or one whose only pending work belongs to another scope) is not probed at all.
   SELECT lane.lane, lane.epoch, lane.in_flight, lane.lease_owner, lane.lease_expires_at,
     oldest.available_at, oldest.id, NOT ${noRunningDelivery(this.#names, 'lane')} AS running
   FROM ${lanes} AS lane
@@ -151,13 +152,7 @@ export class LaneStatements {
     LIMIT 1
   ) AS oldest
   WHERE (SELECT count FROM wanted) > 0
-    -- Evaluated once: with nothing pending at all, an idle claim reads one index entry, not one per lane.
-    -- Ordered by lane so it seeks the pending index; a bare EXISTS may scan past retained dead letters.
-    AND (
-      SELECT pending.lane FROM ${deliveries} AS pending
-      WHERE pending.status = 'pending' ORDER BY pending.lane LIMIT 1
-    ) IS NOT NULL
-    AND ${freeLane('lane')} AND ${laneInScope(this.#names, 'lane')}
+    AND ${freeLane('lane')} AND ${laneInScopeWithPending(this.#names, 'lane')}
   ORDER BY oldest.available_at, oldest.id
   LIMIT (SELECT count FROM wanted) + ${FREE_LANE_SURPLUS}
 `;
@@ -353,7 +348,7 @@ ORDER BY picked.due_at, picked.delivery_id`;
   ) AS oldest
   WHERE (free.lease_expires_at IS NULL OR free.lease_expires_at <= $1::timestamptz
       OR (free.lease_owner = $4::text AND free.claim_floor < $6::bigint))
-    AND ${laneInScope(this.#names, 'free')}
+    AND ${laneInScopeWithPending(this.#names, 'free')}
   ORDER BY oldest.available_at, oldest.id
   LIMIT $3::int
   FOR UPDATE OF free SKIP LOCKED

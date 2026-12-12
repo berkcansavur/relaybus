@@ -22,7 +22,9 @@ export class SetupStatements {
    * the lane table carries `marker` as its comment (the schema statements that produce it already
    * ran), and `payload_json`, whether the payload and headers columns of the event table are both
    * `json` (the conversion of the `jsonb` columns of schemas before 0.4.1 ran), and `lane_scopes`, whether
-   * the lane table has its `scope` column (the lane scope upgrade of 1.2.0 ran).
+   * the lane table has its `scope` column (the lane scope upgrade of 1.2.0 ran), and `dead_letter_index`,
+   * whether the dead-letter index on the lane exists and is valid, and `no_legacy_dead_letter_index`,
+   * whether the dead-letter index of 1.3.0 is gone (the dead-letter index upgrade of 1.3.1 ran).
    */
   get schemaCurrent(): string {
     // Reads the catalogs with the statement's snapshot. `to_regclass` and `obj_description` would go
@@ -47,7 +49,17 @@ export class SetupStatements {
   JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
   WHERE n.nspname = '${this.#names.schema}' AND c.relname = '${this.#names.lanesTableName}'
     AND a.attname = 'scope' AND NOT a.attisdropped
-) AS lane_scopes`;
+) AS lane_scopes, EXISTS (
+  SELECT 1 FROM pg_catalog.pg_class AS c
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  JOIN pg_catalog.pg_index AS i ON i.indexrelid = c.oid
+  WHERE n.nspname = '${this.#names.schema}' AND c.relname = '${this.#names.indexes.deliveryDead.slice(1, -1)}'
+    AND i.indisvalid
+) AS dead_letter_index, NOT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_class AS c
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  WHERE n.nspname = '${this.#names.schema}' AND c.relname = '${this.#names.indexes.deliveryDead.slice(1, -1).replace(/_dead_lane_idx$/, '_dead_idx')}'
+) AS no_legacy_dead_letter_index`;
   }
 
   /**

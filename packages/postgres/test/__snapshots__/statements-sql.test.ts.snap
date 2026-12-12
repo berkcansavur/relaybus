@@ -85,7 +85,8 @@ $relaybus_upgrade$",
   "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_lane_due_idx" ON "public"."relaybus_deliveries" (lane, available_at, id) WHERE status = 'pending'",
   "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_key_pending_idx" ON "public"."relaybus_deliveries" (lane, handler, key, sequence) WHERE key IS NOT NULL AND status = 'pending'",
   "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_completed_idx" ON "public"."relaybus_deliveries" (completed_at, id) WHERE status = 'completed'",
-  "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_idx" ON "public"."relaybus_deliveries" (updated_at, id) WHERE status = 'dead'",
+  "DROP INDEX IF EXISTS "public"."relaybus_deliveries_dead_idx"",
+  "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_lane_idx" ON "public"."relaybus_deliveries" (lane, updated_at, id) WHERE status = 'dead'",
   "CREATE TABLE IF NOT EXISTS "public"."relaybus_lanes" (
   lane smallint PRIMARY KEY CHECK (lane >= 0 AND lane < 256),
   epoch bigint NOT NULL DEFAULT 0,
@@ -123,6 +124,22 @@ BEGIN
   END LOOP;
 END
 $relaybus_lane_scopes$",
+  "DO $relaybus_dead_letter_index$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_attribute
+    WHERE attrelid = to_regclass('"public"."relaybus_deliveries"') AND attname = 'lane' AND NOT attisdropped
+  ) THEN
+    RETURN;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_index WHERE indexrelid = to_regclass('"public"."relaybus_deliveries_dead_lane_idx"') AND NOT indisvalid
+  ) THEN
+    DROP INDEX "public"."relaybus_deliveries_dead_lane_idx";
+  END IF;
+  CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_lane_idx" ON "public"."relaybus_deliveries" (lane, updated_at, id) WHERE status = 'dead';
+END
+$relaybus_dead_letter_index$",
   "COMMENT ON TABLE "public"."relaybus_lanes" IS 'relaybus schema ae44fe2cd55d06183921bc5e2bb0db92'",
 ]
 `;
@@ -213,7 +230,8 @@ $relaybus_upgrade$",
   "CREATE INDEX IF NOT EXISTS "x_deliveries_lane_due_idx" ON "bus"."x_deliveries" (lane, available_at, id) WHERE status = 'pending'",
   "CREATE INDEX IF NOT EXISTS "x_deliveries_key_pending_idx" ON "bus"."x_deliveries" (lane, handler, key, sequence) WHERE key IS NOT NULL AND status = 'pending'",
   "CREATE INDEX IF NOT EXISTS "x_deliveries_completed_idx" ON "bus"."x_deliveries" (completed_at, id) WHERE status = 'completed'",
-  "CREATE INDEX IF NOT EXISTS "x_deliveries_dead_idx" ON "bus"."x_deliveries" (updated_at, id) WHERE status = 'dead'",
+  "DROP INDEX IF EXISTS "bus"."x_deliveries_dead_idx"",
+  "CREATE INDEX IF NOT EXISTS "x_deliveries_dead_lane_idx" ON "bus"."x_deliveries" (lane, updated_at, id) WHERE status = 'dead'",
   "CREATE TABLE IF NOT EXISTS "bus"."x_lanes" (
   lane smallint PRIMARY KEY CHECK (lane >= 0 AND lane < 256),
   epoch bigint NOT NULL DEFAULT 0,
@@ -251,6 +269,22 @@ BEGIN
   END LOOP;
 END
 $relaybus_lane_scopes$",
+  "DO $relaybus_dead_letter_index$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_attribute
+    WHERE attrelid = to_regclass('"bus"."x_deliveries"') AND attname = 'lane' AND NOT attisdropped
+  ) THEN
+    RETURN;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_index WHERE indexrelid = to_regclass('"bus"."x_deliveries_dead_lane_idx"') AND NOT indisvalid
+  ) THEN
+    DROP INDEX "bus"."x_deliveries_dead_lane_idx";
+  END IF;
+  CREATE INDEX IF NOT EXISTS "x_deliveries_dead_lane_idx" ON "bus"."x_deliveries" (lane, updated_at, id) WHERE status = 'dead';
+END
+$relaybus_dead_letter_index$",
   "CREATE TABLE IF NOT EXISTS "bus"."x_completed_deliveries" (
   id text COLLATE "C" PRIMARY KEY,
   event_id text NOT NULL REFERENCES "bus"."x_events" (id) ON DELETE CASCADE,
@@ -350,7 +384,8 @@ $relaybus_upgrade$",
   "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_lane_due_idx" ON "public"."relaybus_deliveries" (lane, available_at, id) WHERE status = 'pending'",
   "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_key_pending_idx" ON "public"."relaybus_deliveries" (lane, handler, key, sequence) WHERE key IS NOT NULL AND status = 'pending'",
   "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_completed_idx" ON "public"."relaybus_deliveries" (completed_at, id) WHERE status = 'completed'",
-  "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_idx" ON "public"."relaybus_deliveries" (updated_at, id) WHERE status = 'dead'",
+  "DROP INDEX IF EXISTS "public"."relaybus_deliveries_dead_idx"",
+  "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_lane_idx" ON "public"."relaybus_deliveries" (lane, updated_at, id) WHERE status = 'dead'",
   "CREATE TABLE IF NOT EXISTS "public"."relaybus_lanes" (
   lane smallint PRIMARY KEY CHECK (lane >= 0 AND lane < 256),
   epoch bigint NOT NULL DEFAULT 0,
@@ -388,6 +423,22 @@ BEGIN
   END LOOP;
 END
 $relaybus_lane_scopes$",
+  "DO $relaybus_dead_letter_index$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_attribute
+    WHERE attrelid = to_regclass('"public"."relaybus_deliveries"') AND attname = 'lane' AND NOT attisdropped
+  ) THEN
+    RETURN;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_index WHERE indexrelid = to_regclass('"public"."relaybus_deliveries_dead_lane_idx"') AND NOT indisvalid
+  ) THEN
+    DROP INDEX "public"."relaybus_deliveries_dead_lane_idx";
+  END IF;
+  CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_lane_idx" ON "public"."relaybus_deliveries" (lane, updated_at, id) WHERE status = 'dead';
+END
+$relaybus_dead_letter_index$",
   "COMMENT ON TABLE "public"."relaybus_lanes" IS 'relaybus schema ae44fe2cd55d06183921bc5e2bb0db92'",
 ]
 `;
@@ -1177,7 +1228,8 @@ ORDER BY picked.due_at, picked.delivery_id",
     ELSE $3::int - (SELECT count(*) FROM held_candidates)::int END AS count
 ), free_lanes AS MATERIALIZED (
   -- The oldest due delivery of each free lane: one index probe per free lane, bounded by the due time,
-  -- so deliveries scheduled for later are never read.
+  -- so deliveries scheduled for later are never read. A range of lanes with nothing pending (an idle
+  -- store, or one whose only pending work belongs to another scope) is not probed at all.
   SELECT lane.lane, lane.epoch, lane.in_flight, lane.lease_owner, lane.lease_expires_at,
     oldest.available_at, oldest.id, NOT NOT EXISTS (
       SELECT 1 FROM unnest(lane.in_flight) AS flying (id)
@@ -1193,14 +1245,14 @@ ORDER BY picked.due_at, picked.delivery_id",
     LIMIT 1
   ) AS oldest
   WHERE (SELECT count FROM wanted) > 0
-    -- Evaluated once: with nothing pending at all, an idle claim reads one index entry, not one per lane.
-    -- Ordered by lane so it seeks the pending index; a bare EXISTS may scan past retained dead letters.
-    AND (
-      SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' ORDER BY pending.lane LIMIT 1
-    ) IS NOT NULL
     AND (lane.lease_expires_at IS NULL OR lane.lease_expires_at <= $1::timestamptz
-      OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND (lane.lane <= 255 OR lane.lane BETWEEN 256 AND 256 + 255)
+      OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND ((lane.lane <= 255 AND (SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL)
+      OR (lane.lane BETWEEN 256 AND 256 + 255
+        AND (SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 256 AND 256 + 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL))
   ORDER BY oldest.available_at, oldest.id
   LIMIT (SELECT count FROM wanted) + 16
 ), free_depth AS MATERIALIZED (
@@ -1473,7 +1525,13 @@ ORDER BY picked.due_at, picked.delivery_id",
   ) AS oldest
   WHERE (free.lease_expires_at IS NULL OR free.lease_expires_at <= $1::timestamptz
       OR (free.lease_owner = $4::text AND free.claim_floor < $6::bigint))
-    AND (free.lane <= 255 OR free.lane BETWEEN 256 AND 256 + 255)
+    AND ((free.lane <= 255 AND (SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL)
+      OR (free.lane BETWEEN 256 AND 256 + 255
+        AND (SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 256 AND 256 + 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL))
   ORDER BY oldest.available_at, oldest.id
   LIMIT $3::int
   FOR UPDATE OF free SKIP LOCKED
@@ -1523,8 +1581,8 @@ ORDER BY event.created_at, event.id
 LIMIT $2::int
 FOR UPDATE OF event SKIP LOCKED",
     "purgeCompletedBatch": "WITH batch AS MATERIALIZED (
-  SELECT id FROM "public"."relaybus_deliveries"
-  WHERE status = 'completed' AND completed_at < $1::timestamptz
+  SELECT purged.id FROM "public"."relaybus_deliveries" AS purged
+  WHERE status = 'completed' AND completed_at < $1::timestamptz AND purged.lane BETWEEN 256 AND 256 + 255
   ORDER BY completed_at, id
   LIMIT $2::int
   FOR UPDATE SKIP LOCKED
@@ -1533,7 +1591,7 @@ FOR UPDATE OF event SKIP LOCKED",
 )
 SELECT event_id FROM deleted",
     "purgeCompletionHistoryBatch": "WITH batch AS MATERIALIZED (
-  SELECT id FROM "public"."relaybus_completed_deliveries"
+  SELECT purged.id FROM "public"."relaybus_completed_deliveries" AS purged
   WHERE completed_at < $1::timestamptz
   ORDER BY completed_at, id
   LIMIT $2::int
@@ -1543,27 +1601,32 @@ SELECT event_id FROM deleted",
 )
 SELECT event_id FROM deleted",
     "purgeDeadBatch": "WITH batch AS MATERIALIZED (
-  SELECT id FROM "public"."relaybus_deliveries"
-  WHERE status = 'dead' AND updated_at < $1::timestamptz
-  ORDER BY updated_at, id
+  SELECT purged.id FROM generate_series(256, 256 + 255) AS own (lane)
+  CROSS JOIN LATERAL (
+    SELECT purged.id FROM "public"."relaybus_deliveries" AS purged
+    WHERE purged.status = 'dead' AND purged.lane = own.lane AND purged.updated_at < $1::timestamptz
+    ORDER BY purged.updated_at, purged.id
+    LIMIT $2::int
+    FOR UPDATE SKIP LOCKED
+  ) AS purged
   LIMIT $2::int
-  FOR UPDATE SKIP LOCKED
 ), deleted AS (
   DELETE FROM "public"."relaybus_deliveries" AS delivery USING batch WHERE delivery.id = batch.id RETURNING delivery.event_id
 )
 SELECT event_id FROM deleted",
   },
   "queries": {
-    "countByStatus": "SELECT 'pending' AS status, count(*)::text AS count FROM "public"."relaybus_deliveries" WHERE status = 'pending'
+    "countByStatus": "SELECT 'pending' AS status, count(*)::text AS count FROM "public"."relaybus_deliveries" AS delivery WHERE delivery.status = 'pending' AND delivery.lane BETWEEN 256 AND 256 + 255
 UNION ALL
-SELECT 'dead' AS status, count(*)::text AS count FROM "public"."relaybus_deliveries" WHERE status = 'dead'
+SELECT 'dead' AS status, count(*)::text AS count FROM "public"."relaybus_deliveries" AS delivery WHERE delivery.status = 'dead' AND delivery.lane BETWEEN 256 AND 256 + 255
 UNION ALL
-SELECT 'completed' AS status, count(*)::text AS count FROM "public"."relaybus_deliveries" WHERE status = 'completed'",
+SELECT 'completed' AS status, count(*)::text AS count FROM "public"."relaybus_deliveries" AS delivery WHERE delivery.status = 'completed' AND delivery.lane BETWEEN 256 AND 256 + 255",
     "countCompletionHistory": "SELECT count(*)::text AS count FROM "public"."relaybus_completed_deliveries"",
     "countRunning": "SELECT count(*)::text AS count
 FROM "public"."relaybus_lanes" AS lane
 CROSS JOIN LATERAL unnest(lane.in_flight) AS flying (id)
-JOIN "public"."relaybus_deliveries" AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'",
+JOIN "public"."relaybus_deliveries" AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'
+WHERE lane.lane BETWEEN 256 AND 256 + 255",
     "listDeliveries": [
       {
         "parameters": [
@@ -1591,7 +1654,7 @@ JOIN "public"."relaybus_deliveries" AS delivery ON delivery.id = flying.id AND d
 FROM "public"."relaybus_deliveries" AS delivery
 JOIN "public"."relaybus_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "public"."relaybus_events" AS event ON event.id = delivery.event_id
-
+WHERE delivery.lane BETWEEN 256 AND 256 + 255
 ORDER BY delivery.created_at, delivery.id
 LIMIT $1::int",
       },
@@ -1622,7 +1685,7 @@ LIMIT $1::int",
 FROM "public"."relaybus_deliveries" AS delivery
 JOIN "public"."relaybus_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "public"."relaybus_events" AS event ON event.id = delivery.event_id
-WHERE (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $1::text
+WHERE delivery.lane BETWEEN 256 AND 256 + 255 AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $1::text
 ORDER BY delivery.created_at, delivery.id
 LIMIT $2::int",
       },
@@ -1653,7 +1716,7 @@ LIMIT $2::int",
 FROM "public"."relaybus_deliveries" AS delivery
 JOIN "public"."relaybus_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "public"."relaybus_events" AS event ON event.id = delivery.event_id
-WHERE (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $1::text
+WHERE delivery.lane BETWEEN 256 AND 256 + 255 AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $1::text
 ORDER BY delivery.created_at, delivery.id
 LIMIT $2::int",
       },
@@ -1686,7 +1749,7 @@ LIMIT $2::int",
 FROM "public"."relaybus_deliveries" AS delivery
 JOIN "public"."relaybus_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "public"."relaybus_events" AS event ON event.id = delivery.event_id
-WHERE event.type = $1::text AND delivery.event_id = $2::text AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $3::text
+WHERE delivery.lane BETWEEN 256 AND 256 + 255 AND event.type = $1::text AND delivery.event_id = $2::text AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $3::text
 ORDER BY delivery.created_at, delivery.id
 LIMIT $4::int",
       },
@@ -1718,7 +1781,7 @@ LIMIT $4::int",
 FROM "public"."relaybus_deliveries" AS delivery
 JOIN "public"."relaybus_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "public"."relaybus_events" AS event ON event.id = delivery.event_id
-WHERE delivery.handler = $1::text AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $2::text
+WHERE delivery.lane BETWEEN 256 AND 256 + 255 AND delivery.handler = $1::text AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $2::text
 ORDER BY delivery.created_at, delivery.id
 LIMIT $3::int",
       },
@@ -1732,10 +1795,11 @@ LIMIT $3::int",
       AND delivery.available_at <= $1::timestamptz AND delivery.id <> ALL (lane.in_flight)
     ORDER BY delivery.available_at LIMIT 1
   ) AS waiting
+  WHERE lane.lane BETWEEN 256 AND 256 + 255
   UNION ALL
   SELECT lane.lease_expires_at AS due_at
   FROM "public"."relaybus_lanes" AS lane
-  WHERE lane.lease_expires_at <= $1::timestamptz AND NOT NOT EXISTS (
+  WHERE lane.lane BETWEEN 256 AND 256 + 255 AND lane.lease_expires_at <= $1::timestamptz AND NOT NOT EXISTS (
       SELECT 1 FROM unnest(lane.in_flight) AS flying (id)
       JOIN "public"."relaybus_deliveries" AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'
     )
@@ -1743,6 +1807,7 @@ LIMIT $3::int",
     "requeue": "WITH changed AS (WITH dead AS MATERIALIZED (
   SELECT delivery.id FROM "public"."relaybus_deliveries" AS delivery
   WHERE delivery.id = ANY (ARRAY(SELECT jsonb_array_elements_text($1::jsonb))) AND delivery.status = 'dead'
+    AND delivery.lane BETWEEN 256 AND 256 + 255
   ORDER BY delivery.id
   FOR NO KEY UPDATE
 )
@@ -1771,7 +1836,17 @@ WHERE delivery.id = dead.id AND delivery.status = 'dead' RETURNING 1) SELECT cou
   JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relname = 'relaybus_lanes'
     AND a.attname = 'scope' AND NOT a.attisdropped
-) AS lane_scopes",
+) AS lane_scopes, EXISTS (
+  SELECT 1 FROM pg_catalog.pg_class AS c
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  JOIN pg_catalog.pg_index AS i ON i.indexrelid = c.oid
+  WHERE n.nspname = 'public' AND c.relname = 'relaybus_deliveries_dead_lane_idx'
+    AND i.indisvalid
+) AS dead_letter_index, NOT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_class AS c
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relname = 'relaybus_deliveries_dead_idx'
+) AS no_legacy_dead_letter_index",
     "setupLock": "SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended($1::text, 0))",
     "setupLockKey": "relaybus:public",
   },
@@ -2525,7 +2600,8 @@ ORDER BY picked.due_at, picked.delivery_id",
     ELSE $3::int - (SELECT count(*) FROM held_candidates)::int END AS count
 ), free_lanes AS MATERIALIZED (
   -- The oldest due delivery of each free lane: one index probe per free lane, bounded by the due time,
-  -- so deliveries scheduled for later are never read.
+  -- so deliveries scheduled for later are never read. A range of lanes with nothing pending (an idle
+  -- store, or one whose only pending work belongs to another scope) is not probed at all.
   SELECT lane.lane, lane.epoch, lane.in_flight, lane.lease_owner, lane.lease_expires_at,
     oldest.available_at, oldest.id, NOT NOT EXISTS (
       SELECT 1 FROM unnest(lane.in_flight) AS flying (id)
@@ -2541,14 +2617,10 @@ ORDER BY picked.due_at, picked.delivery_id",
     LIMIT 1
   ) AS oldest
   WHERE (SELECT count FROM wanted) > 0
-    -- Evaluated once: with nothing pending at all, an idle claim reads one index entry, not one per lane.
-    -- Ordered by lane so it seeks the pending index; a bare EXISTS may scan past retained dead letters.
-    AND (
-      SELECT pending.lane FROM "bus"."x_deliveries" AS pending
-      WHERE pending.status = 'pending' ORDER BY pending.lane LIMIT 1
-    ) IS NOT NULL
     AND (lane.lease_expires_at IS NULL OR lane.lease_expires_at <= $1::timestamptz
-      OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND lane.lane <= 255
+      OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND (lane.lane <= 255 AND (SELECT pending.lane FROM "bus"."x_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL)
   ORDER BY oldest.available_at, oldest.id
   LIMIT (SELECT count FROM wanted) + 16
 ), free_depth AS MATERIALIZED (
@@ -2807,7 +2879,9 @@ ORDER BY picked.due_at, picked.delivery_id",
   ) AS oldest
   WHERE (free.lease_expires_at IS NULL OR free.lease_expires_at <= $1::timestamptz
       OR (free.lease_owner = $4::text AND free.claim_floor < $6::bigint))
-    AND free.lane <= 255
+    AND (free.lane <= 255 AND (SELECT pending.lane FROM "bus"."x_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL)
   ORDER BY oldest.available_at, oldest.id
   LIMIT $3::int
   FOR UPDATE OF free SKIP LOCKED
@@ -2857,8 +2931,8 @@ ORDER BY event.created_at, event.id
 LIMIT $2::int
 FOR UPDATE OF event SKIP LOCKED",
     "purgeCompletedBatch": "WITH batch AS MATERIALIZED (
-  SELECT id FROM "bus"."x_deliveries"
-  WHERE status = 'completed' AND completed_at < $1::timestamptz
+  SELECT purged.id FROM "bus"."x_deliveries" AS purged
+  WHERE status = 'completed' AND completed_at < $1::timestamptz AND purged.lane BETWEEN 0 AND 0 + 255
   ORDER BY completed_at, id
   LIMIT $2::int
   FOR UPDATE SKIP LOCKED
@@ -2867,7 +2941,7 @@ FOR UPDATE OF event SKIP LOCKED",
 )
 SELECT event_id FROM deleted",
     "purgeCompletionHistoryBatch": "WITH batch AS MATERIALIZED (
-  SELECT id FROM "bus"."x_completed_deliveries"
+  SELECT purged.id FROM "bus"."x_completed_deliveries" AS purged
   WHERE completed_at < $1::timestamptz
   ORDER BY completed_at, id
   LIMIT $2::int
@@ -2877,27 +2951,32 @@ SELECT event_id FROM deleted",
 )
 SELECT event_id FROM deleted",
     "purgeDeadBatch": "WITH batch AS MATERIALIZED (
-  SELECT id FROM "bus"."x_deliveries"
-  WHERE status = 'dead' AND updated_at < $1::timestamptz
-  ORDER BY updated_at, id
+  SELECT purged.id FROM generate_series(0, 0 + 255) AS own (lane)
+  CROSS JOIN LATERAL (
+    SELECT purged.id FROM "bus"."x_deliveries" AS purged
+    WHERE purged.status = 'dead' AND purged.lane = own.lane AND purged.updated_at < $1::timestamptz
+    ORDER BY purged.updated_at, purged.id
+    LIMIT $2::int
+    FOR UPDATE SKIP LOCKED
+  ) AS purged
   LIMIT $2::int
-  FOR UPDATE SKIP LOCKED
 ), deleted AS (
   DELETE FROM "bus"."x_deliveries" AS delivery USING batch WHERE delivery.id = batch.id RETURNING delivery.event_id
 )
 SELECT event_id FROM deleted",
   },
   "queries": {
-    "countByStatus": "SELECT 'pending' AS status, count(*)::text AS count FROM "bus"."x_deliveries" WHERE status = 'pending'
+    "countByStatus": "SELECT 'pending' AS status, count(*)::text AS count FROM "bus"."x_deliveries" AS delivery WHERE delivery.status = 'pending' AND delivery.lane BETWEEN 0 AND 0 + 255
 UNION ALL
-SELECT 'dead' AS status, count(*)::text AS count FROM "bus"."x_deliveries" WHERE status = 'dead'
+SELECT 'dead' AS status, count(*)::text AS count FROM "bus"."x_deliveries" AS delivery WHERE delivery.status = 'dead' AND delivery.lane BETWEEN 0 AND 0 + 255
 UNION ALL
-SELECT 'completed' AS status, count(*)::text AS count FROM "bus"."x_deliveries" WHERE status = 'completed'",
+SELECT 'completed' AS status, count(*)::text AS count FROM "bus"."x_deliveries" AS delivery WHERE delivery.status = 'completed' AND delivery.lane BETWEEN 0 AND 0 + 255",
     "countCompletionHistory": "SELECT count(*)::text AS count FROM "bus"."x_completed_deliveries"",
     "countRunning": "SELECT count(*)::text AS count
 FROM "bus"."x_lanes" AS lane
 CROSS JOIN LATERAL unnest(lane.in_flight) AS flying (id)
-JOIN "bus"."x_deliveries" AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'",
+JOIN "bus"."x_deliveries" AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'
+WHERE lane.lane BETWEEN 0 AND 0 + 255",
     "listDeliveries": [
       {
         "parameters": [
@@ -2926,7 +3005,7 @@ SELECT delivery.id AS delivery_id, delivery.handler,
 FROM "bus"."x_deliveries" AS delivery
 JOIN "bus"."x_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "bus"."x_events" AS event ON event.id = delivery.event_id
-
+WHERE delivery.lane BETWEEN 0 AND 0 + 255
 UNION ALL
 SELECT done.id AS delivery_id, done.handler, 'completed' AS status, done.attempts,
   to_char(done.available_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS available_at,
@@ -2979,7 +3058,7 @@ LIMIT $1::int",
 FROM "bus"."x_deliveries" AS delivery
 JOIN "bus"."x_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "bus"."x_events" AS event ON event.id = delivery.event_id
-WHERE (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $1::text
+WHERE delivery.lane BETWEEN 0 AND 0 + 255 AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $1::text
 ORDER BY delivery.created_at, delivery.id
 LIMIT $2::int",
       },
@@ -3010,7 +3089,7 @@ LIMIT $2::int",
 FROM "bus"."x_deliveries" AS delivery
 JOIN "bus"."x_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "bus"."x_events" AS event ON event.id = delivery.event_id
-WHERE (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $1::text
+WHERE delivery.lane BETWEEN 0 AND 0 + 255 AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $1::text
 ORDER BY delivery.created_at, delivery.id
 LIMIT $2::int",
       },
@@ -3044,7 +3123,7 @@ SELECT delivery.id AS delivery_id, delivery.handler,
 FROM "bus"."x_deliveries" AS delivery
 JOIN "bus"."x_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "bus"."x_events" AS event ON event.id = delivery.event_id
-WHERE event.type = $1::text AND delivery.event_id = $2::text AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $3::text
+WHERE delivery.lane BETWEEN 0 AND 0 + 255 AND event.type = $1::text AND delivery.event_id = $2::text AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $3::text
 UNION ALL
 SELECT done.id AS delivery_id, done.handler, 'completed' AS status, done.attempts,
   to_char(done.available_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS available_at,
@@ -3098,7 +3177,7 @@ LIMIT $4::int",
 FROM "bus"."x_deliveries" AS delivery
 JOIN "bus"."x_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "bus"."x_events" AS event ON event.id = delivery.event_id
-WHERE delivery.handler = $1::text AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $2::text
+WHERE delivery.lane BETWEEN 0 AND 0 + 255 AND delivery.handler = $1::text AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $2::text
 ORDER BY delivery.created_at, delivery.id
 LIMIT $3::int",
       },
@@ -3112,10 +3191,11 @@ LIMIT $3::int",
       AND delivery.available_at <= $1::timestamptz AND delivery.id <> ALL (lane.in_flight)
     ORDER BY delivery.available_at LIMIT 1
   ) AS waiting
+  WHERE lane.lane BETWEEN 0 AND 0 + 255
   UNION ALL
   SELECT lane.lease_expires_at AS due_at
   FROM "bus"."x_lanes" AS lane
-  WHERE lane.lease_expires_at <= $1::timestamptz AND NOT NOT EXISTS (
+  WHERE lane.lane BETWEEN 0 AND 0 + 255 AND lane.lease_expires_at <= $1::timestamptz AND NOT NOT EXISTS (
       SELECT 1 FROM unnest(lane.in_flight) AS flying (id)
       JOIN "bus"."x_deliveries" AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'
     )
@@ -3123,6 +3203,7 @@ LIMIT $3::int",
     "requeue": "WITH changed AS (WITH dead AS MATERIALIZED (
   SELECT delivery.id FROM "bus"."x_deliveries" AS delivery
   WHERE delivery.id = ANY (ARRAY(SELECT jsonb_array_elements_text($1::jsonb))) AND delivery.status = 'dead'
+    AND delivery.lane BETWEEN 0 AND 0 + 255
   ORDER BY delivery.id
   FOR NO KEY UPDATE
 )
@@ -3151,7 +3232,17 @@ WHERE delivery.id = dead.id AND delivery.status = 'dead' RETURNING 1) SELECT cou
   JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
   WHERE n.nspname = 'bus' AND c.relname = 'x_lanes'
     AND a.attname = 'scope' AND NOT a.attisdropped
-) AS lane_scopes",
+) AS lane_scopes, EXISTS (
+  SELECT 1 FROM pg_catalog.pg_class AS c
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  JOIN pg_catalog.pg_index AS i ON i.indexrelid = c.oid
+  WHERE n.nspname = 'bus' AND c.relname = 'x_deliveries_dead_lane_idx'
+    AND i.indisvalid
+) AS dead_letter_index, NOT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_class AS c
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'bus' AND c.relname = 'x_deliveries_dead_idx'
+) AS no_legacy_dead_letter_index",
     "setupLock": "SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended($1::text, 0))",
     "setupLockKey": "relaybus:bus",
   },
@@ -3901,7 +3992,8 @@ ORDER BY picked.due_at, picked.delivery_id",
     ELSE $3::int - (SELECT count(*) FROM held_candidates)::int END AS count
 ), free_lanes AS MATERIALIZED (
   -- The oldest due delivery of each free lane: one index probe per free lane, bounded by the due time,
-  -- so deliveries scheduled for later are never read.
+  -- so deliveries scheduled for later are never read. A range of lanes with nothing pending (an idle
+  -- store, or one whose only pending work belongs to another scope) is not probed at all.
   SELECT lane.lane, lane.epoch, lane.in_flight, lane.lease_owner, lane.lease_expires_at,
     oldest.available_at, oldest.id, NOT NOT EXISTS (
       SELECT 1 FROM unnest(lane.in_flight) AS flying (id)
@@ -3917,14 +4009,10 @@ ORDER BY picked.due_at, picked.delivery_id",
     LIMIT 1
   ) AS oldest
   WHERE (SELECT count FROM wanted) > 0
-    -- Evaluated once: with nothing pending at all, an idle claim reads one index entry, not one per lane.
-    -- Ordered by lane so it seeks the pending index; a bare EXISTS may scan past retained dead letters.
-    AND (
-      SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' ORDER BY pending.lane LIMIT 1
-    ) IS NOT NULL
     AND (lane.lease_expires_at IS NULL OR lane.lease_expires_at <= $1::timestamptz
-      OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND lane.lane <= 255
+      OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND (lane.lane <= 255 AND (SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL)
   ORDER BY oldest.available_at, oldest.id
   LIMIT (SELECT count FROM wanted) + 16
 ), free_depth AS MATERIALIZED (
@@ -4183,7 +4271,9 @@ ORDER BY picked.due_at, picked.delivery_id",
   ) AS oldest
   WHERE (free.lease_expires_at IS NULL OR free.lease_expires_at <= $1::timestamptz
       OR (free.lease_owner = $4::text AND free.claim_floor < $6::bigint))
-    AND free.lane <= 255
+    AND (free.lane <= 255 AND (SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL)
   ORDER BY oldest.available_at, oldest.id
   LIMIT $3::int
   FOR UPDATE OF free SKIP LOCKED
@@ -4233,8 +4323,8 @@ ORDER BY event.created_at, event.id
 LIMIT $2::int
 FOR UPDATE OF event SKIP LOCKED",
     "purgeCompletedBatch": "WITH batch AS MATERIALIZED (
-  SELECT id FROM "public"."relaybus_deliveries"
-  WHERE status = 'completed' AND completed_at < $1::timestamptz
+  SELECT purged.id FROM "public"."relaybus_deliveries" AS purged
+  WHERE status = 'completed' AND completed_at < $1::timestamptz AND purged.lane BETWEEN 0 AND 0 + 255
   ORDER BY completed_at, id
   LIMIT $2::int
   FOR UPDATE SKIP LOCKED
@@ -4243,7 +4333,7 @@ FOR UPDATE OF event SKIP LOCKED",
 )
 SELECT event_id FROM deleted",
     "purgeCompletionHistoryBatch": "WITH batch AS MATERIALIZED (
-  SELECT id FROM "public"."relaybus_completed_deliveries"
+  SELECT purged.id FROM "public"."relaybus_completed_deliveries" AS purged
   WHERE completed_at < $1::timestamptz
   ORDER BY completed_at, id
   LIMIT $2::int
@@ -4253,27 +4343,32 @@ SELECT event_id FROM deleted",
 )
 SELECT event_id FROM deleted",
     "purgeDeadBatch": "WITH batch AS MATERIALIZED (
-  SELECT id FROM "public"."relaybus_deliveries"
-  WHERE status = 'dead' AND updated_at < $1::timestamptz
-  ORDER BY updated_at, id
+  SELECT purged.id FROM generate_series(0, 0 + 255) AS own (lane)
+  CROSS JOIN LATERAL (
+    SELECT purged.id FROM "public"."relaybus_deliveries" AS purged
+    WHERE purged.status = 'dead' AND purged.lane = own.lane AND purged.updated_at < $1::timestamptz
+    ORDER BY purged.updated_at, purged.id
+    LIMIT $2::int
+    FOR UPDATE SKIP LOCKED
+  ) AS purged
   LIMIT $2::int
-  FOR UPDATE SKIP LOCKED
 ), deleted AS (
   DELETE FROM "public"."relaybus_deliveries" AS delivery USING batch WHERE delivery.id = batch.id RETURNING delivery.event_id
 )
 SELECT event_id FROM deleted",
   },
   "queries": {
-    "countByStatus": "SELECT 'pending' AS status, count(*)::text AS count FROM "public"."relaybus_deliveries" WHERE status = 'pending'
+    "countByStatus": "SELECT 'pending' AS status, count(*)::text AS count FROM "public"."relaybus_deliveries" AS delivery WHERE delivery.status = 'pending' AND delivery.lane BETWEEN 0 AND 0 + 255
 UNION ALL
-SELECT 'dead' AS status, count(*)::text AS count FROM "public"."relaybus_deliveries" WHERE status = 'dead'
+SELECT 'dead' AS status, count(*)::text AS count FROM "public"."relaybus_deliveries" AS delivery WHERE delivery.status = 'dead' AND delivery.lane BETWEEN 0 AND 0 + 255
 UNION ALL
-SELECT 'completed' AS status, count(*)::text AS count FROM "public"."relaybus_deliveries" WHERE status = 'completed'",
+SELECT 'completed' AS status, count(*)::text AS count FROM "public"."relaybus_deliveries" AS delivery WHERE delivery.status = 'completed' AND delivery.lane BETWEEN 0 AND 0 + 255",
     "countCompletionHistory": "SELECT count(*)::text AS count FROM "public"."relaybus_completed_deliveries"",
     "countRunning": "SELECT count(*)::text AS count
 FROM "public"."relaybus_lanes" AS lane
 CROSS JOIN LATERAL unnest(lane.in_flight) AS flying (id)
-JOIN "public"."relaybus_deliveries" AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'",
+JOIN "public"."relaybus_deliveries" AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'
+WHERE lane.lane BETWEEN 0 AND 0 + 255",
     "listDeliveries": [
       {
         "parameters": [
@@ -4301,7 +4396,7 @@ JOIN "public"."relaybus_deliveries" AS delivery ON delivery.id = flying.id AND d
 FROM "public"."relaybus_deliveries" AS delivery
 JOIN "public"."relaybus_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "public"."relaybus_events" AS event ON event.id = delivery.event_id
-
+WHERE delivery.lane BETWEEN 0 AND 0 + 255
 ORDER BY delivery.created_at, delivery.id
 LIMIT $1::int",
       },
@@ -4332,7 +4427,7 @@ LIMIT $1::int",
 FROM "public"."relaybus_deliveries" AS delivery
 JOIN "public"."relaybus_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "public"."relaybus_events" AS event ON event.id = delivery.event_id
-WHERE (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $1::text
+WHERE delivery.lane BETWEEN 0 AND 0 + 255 AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $1::text
 ORDER BY delivery.created_at, delivery.id
 LIMIT $2::int",
       },
@@ -4363,7 +4458,7 @@ LIMIT $2::int",
 FROM "public"."relaybus_deliveries" AS delivery
 JOIN "public"."relaybus_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "public"."relaybus_events" AS event ON event.id = delivery.event_id
-WHERE (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $1::text
+WHERE delivery.lane BETWEEN 0 AND 0 + 255 AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $1::text
 ORDER BY delivery.created_at, delivery.id
 LIMIT $2::int",
       },
@@ -4396,7 +4491,7 @@ LIMIT $2::int",
 FROM "public"."relaybus_deliveries" AS delivery
 JOIN "public"."relaybus_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "public"."relaybus_events" AS event ON event.id = delivery.event_id
-WHERE event.type = $1::text AND delivery.event_id = $2::text AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $3::text
+WHERE delivery.lane BETWEEN 0 AND 0 + 255 AND event.type = $1::text AND delivery.event_id = $2::text AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $3::text
 ORDER BY delivery.created_at, delivery.id
 LIMIT $4::int",
       },
@@ -4428,7 +4523,7 @@ LIMIT $4::int",
 FROM "public"."relaybus_deliveries" AS delivery
 JOIN "public"."relaybus_lanes" AS lane ON lane.lane = delivery.lane
 JOIN "public"."relaybus_events" AS event ON event.id = delivery.event_id
-WHERE delivery.handler = $1::text AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $2::text
+WHERE delivery.lane BETWEEN 0 AND 0 + 255 AND delivery.handler = $1::text AND (CASE WHEN (delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight)) THEN 'processing' ELSE delivery.status END) = $2::text
 ORDER BY delivery.created_at, delivery.id
 LIMIT $3::int",
       },
@@ -4442,10 +4537,11 @@ LIMIT $3::int",
       AND delivery.available_at <= $1::timestamptz AND delivery.id <> ALL (lane.in_flight)
     ORDER BY delivery.available_at LIMIT 1
   ) AS waiting
+  WHERE lane.lane BETWEEN 0 AND 0 + 255
   UNION ALL
   SELECT lane.lease_expires_at AS due_at
   FROM "public"."relaybus_lanes" AS lane
-  WHERE lane.lease_expires_at <= $1::timestamptz AND NOT NOT EXISTS (
+  WHERE lane.lane BETWEEN 0 AND 0 + 255 AND lane.lease_expires_at <= $1::timestamptz AND NOT NOT EXISTS (
       SELECT 1 FROM unnest(lane.in_flight) AS flying (id)
       JOIN "public"."relaybus_deliveries" AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'
     )
@@ -4453,6 +4549,7 @@ LIMIT $3::int",
     "requeue": "WITH changed AS (WITH dead AS MATERIALIZED (
   SELECT delivery.id FROM "public"."relaybus_deliveries" AS delivery
   WHERE delivery.id = ANY (ARRAY(SELECT jsonb_array_elements_text($1::jsonb))) AND delivery.status = 'dead'
+    AND delivery.lane BETWEEN 0 AND 0 + 255
   ORDER BY delivery.id
   FOR NO KEY UPDATE
 )
@@ -4481,7 +4578,17 @@ WHERE delivery.id = dead.id AND delivery.status = 'dead' RETURNING 1) SELECT cou
   JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relname = 'relaybus_lanes'
     AND a.attname = 'scope' AND NOT a.attisdropped
-) AS lane_scopes",
+) AS lane_scopes, EXISTS (
+  SELECT 1 FROM pg_catalog.pg_class AS c
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  JOIN pg_catalog.pg_index AS i ON i.indexrelid = c.oid
+  WHERE n.nspname = 'public' AND c.relname = 'relaybus_deliveries_dead_lane_idx'
+    AND i.indisvalid
+) AS dead_letter_index, NOT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_class AS c
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relname = 'relaybus_deliveries_dead_idx'
+) AS no_legacy_dead_letter_index",
     "setupLock": "SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended($1::text, 0))",
     "setupLockKey": "relaybus:public",
   },

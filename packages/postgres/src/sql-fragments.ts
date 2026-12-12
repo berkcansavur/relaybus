@@ -57,6 +57,36 @@ export function laneInScope(names: PostgresNames, alias: string): string {
 }
 
 /**
+ * Whether lane `alias.lane` holds deliveries the store writes: the {@link LANE_COUNT} lanes from
+ * {@link laneBlockStart}. Statistics, listings, requeues and purges see only these, so services
+ * sharing the tables under different scopes never count, list, requeue or purge each other's deliveries.
+ */
+export function ownLane(names: PostgresNames, alias: string): string {
+  const start = laneBlockStart(names);
+  return `${alias}.lane BETWEEN ${start} AND ${start} + ${LANE_COUNT - 1}`;
+}
+
+/**
+ * Whether the store claims from lane `alias.lane` (see {@link laneInScope}) and that lane's range holds a
+ * pending delivery: the default lanes, and for a scope other than the default its block too. Each range
+ * is checked once per statement by one seek of the pending index, so an idle claim probes no lane of a
+ * range with nothing pending, whatever other scopes or dead letters the tables hold.
+ */
+export function laneInScopeWithPending(names: PostgresNames, alias: string): string {
+  const start = laneBlockStart(names);
+  const hasPending = (first: string, last: string): string =>
+    `(SELECT pending.lane FROM ${names.deliveries} AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN ${first} AND ${last}
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL`;
+  const defaults = `${alias}.lane <= ${LANE_COUNT - 1} AND ${hasPending('0', String(LANE_COUNT - 1))}`;
+  return names.laneScope === undefined
+    ? `(${defaults})`
+    : `((${defaults})
+      OR (${alias}.lane BETWEEN ${start} AND ${start} + ${LANE_COUNT - 1}
+        AND ${hasPending(start, `${start} + ${LANE_COUNT - 1}`)}))`;
+}
+
+/**
  * The lane of a delivery the store writes: {@link laneExpression} counted from the first lane of the
  * store's scope. Every delivery of one key the store writes shares one lane.
  */

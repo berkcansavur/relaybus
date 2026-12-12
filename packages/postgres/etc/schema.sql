@@ -98,7 +98,9 @@ CREATE INDEX IF NOT EXISTS "relaybus_deliveries_key_pending_idx" ON "public"."re
 
 CREATE INDEX IF NOT EXISTS "relaybus_deliveries_completed_idx" ON "public"."relaybus_deliveries" (completed_at, id) WHERE status = 'completed';
 
-CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_idx" ON "public"."relaybus_deliveries" (updated_at, id) WHERE status = 'dead';
+DROP INDEX IF EXISTS "public"."relaybus_deliveries_dead_idx";
+
+CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_lane_idx" ON "public"."relaybus_deliveries" (lane, updated_at, id) WHERE status = 'dead';
 
 CREATE TABLE IF NOT EXISTS "public"."relaybus_lanes" (
   lane smallint PRIMARY KEY CHECK (lane >= 0 AND lane < 256),
@@ -142,5 +144,22 @@ BEGIN
   END LOOP;
 END
 $relaybus_lane_scopes$;
+
+DO $relaybus_dead_letter_index$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_attribute
+    WHERE attrelid = to_regclass('"public"."relaybus_deliveries"') AND attname = 'lane' AND NOT attisdropped
+  ) THEN
+    RETURN;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_index WHERE indexrelid = to_regclass('"public"."relaybus_deliveries_dead_lane_idx"') AND NOT indisvalid
+  ) THEN
+    DROP INDEX "public"."relaybus_deliveries_dead_lane_idx";
+  END IF;
+  CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_lane_idx" ON "public"."relaybus_deliveries" (lane, updated_at, id) WHERE status = 'dead';
+END
+$relaybus_dead_letter_index$;
 
 COMMENT ON TABLE "public"."relaybus_lanes" IS 'relaybus schema ae44fe2cd55d06183921bc5e2bb0db92';
