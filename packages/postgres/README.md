@@ -184,8 +184,9 @@ A delivery row is inserted once and deleted once when it completes. Claiming, re
 update it: they update the lane row (claim, renewal) or delete the delivery (completion), so the indexed columns of a
 delivery are written exactly once, at publish. Indexes on `deliveries`: `(lane, available_at, id) WHERE status = 'pending'`
 (claim and statistics), `(lane, handler, key, sequence) WHERE key IS NOT NULL AND status = 'pending'` (ordering check
-and the blocked-key claim), the unique `(event_id, handler)`, and partial indexes for purging dead deliveries (and
-completed ones left by 0.1.0); on `events`, `(created_at, id)` for the purge sweep. `listDeliveries` has no index of its
+and the blocked-key claim), the unique `(event_id, handler)`, `(lane, updated_at, id) WHERE status = 'dead'` (purging
+a store's own dead deliveries without reading other scopes'), and a partial index for purging completed ones left by
+0.1.0; on `events`, `(created_at, id)` for the purge sweep. `listDeliveries` has no index of its
 own: it orders by `created_at`, so on a large `deliveries` table combine it with `status`/`handler`, which keeps the scan
 to the dead or pending rows, or add the index you need. `deliveries.id` uses the `C` collation so id tie-breaks are the
 same on every database. The tables are created with aggressive autovacuum settings
@@ -314,6 +315,17 @@ SELECT (start.first + block_lane)::smallint, 'orders'
 FROM (SELECT GREATEST(max(lane)::int + 1, 256) AS first FROM "public"."relaybus_lanes") AS start
 CROSS JOIN generate_series(0, 255) AS block_lane
 WHERE NOT EXISTS (SELECT 1 FROM "public"."relaybus_lanes" WHERE scope = 'orders');
+```
+
+Since 1.3.1 the dead-letter index starts with the lane, so a store purges its own dead letters without reading other
+scopes'. `setup()` builds `deliveries_dead_lane_idx` and then drops the old `deliveries_dead_idx`; the build blocks writes to
+`deliveries` while it runs. 1.3.0 instances see the upgraded schema as current and keep running. On a large table swap the indexes beforehand
+without blocking, and `setup()` finds nothing left to do:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "relaybus_deliveries_dead_lane_idx"
+  ON "public"."relaybus_deliveries" (lane, updated_at, id) WHERE status = 'dead';
+DROP INDEX CONCURRENTLY IF EXISTS "public"."relaybus_deliveries_dead_idx";
 ```
 
 ## Upgrading from 0.1.0

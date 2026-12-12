@@ -112,7 +112,7 @@ function deliveryStatements(names: PostgresNames): string[] {
     `CREATE INDEX IF NOT EXISTS ${names.indexes.deliveryLaneDue} ON ${names.deliveries} (lane, available_at, id) WHERE status = 'pending'`,
     `CREATE INDEX IF NOT EXISTS ${names.indexes.deliveryKeyPending} ON ${names.deliveries} (lane, handler, key, sequence) WHERE key IS NOT NULL AND status = 'pending'`,
     `CREATE INDEX IF NOT EXISTS ${names.indexes.deliveryCompleted} ON ${names.deliveries} (completed_at, id) WHERE status = 'completed'`,
-    `CREATE INDEX IF NOT EXISTS ${names.indexes.deliveryDead} ON ${names.deliveries} (updated_at, id) WHERE status = 'dead'`,
+    deadLetterIndex(names),
   ];
 }
 
@@ -135,6 +135,7 @@ function laneAndCompletionStatements(names: PostgresNames): string[] {
     `CREATE INDEX IF NOT EXISTS ${names.indexes.eventCompletionsCompleted} ON ${names.eventCompletions} (completed_at, event_id)`,
     `INSERT INTO ${names.lanes} (lane) SELECT generate_series(0, ${LANE_COUNT - 1})::smallint ON CONFLICT (lane) DO NOTHING`,
     upgradeLaneScopes(names),
+    upgradeDeadLetterIndex(names),
   ];
 }
 
@@ -170,6 +171,43 @@ BEGIN
   END LOOP;
 END
 $relaybus_lane_scopes$`;
+}
+
+/**
+ * Replaces the dead-letter index on `(updated_at, id)` of 1.3.0 and earlier by
+ * {@link PostgresNames.indexes.deliveryDead} on `(lane, updated_at, id)`, so a store purges the dead
+ * letters of its own lanes without reading those of other scopes. Building the index blocks writes to
+ * the delivery table while it runs; build it beforehand with `CREATE INDEX CONCURRENTLY` on a large
+ * table. A no-op until the delivery table has its `lane` column, and once it ran.
+ */
+export function upgradeDeadLetterIndex(names: PostgresNames): string {
+  return `DO $relaybus_dead_letter_index$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_attribute
+    WHERE attrelid = to_regclass('${names.deliveries}') AND attname = 'lane' AND NOT attisdropped
+  ) THEN
+    RETURN;
+  END IF;
+  ${deadLetterIndex(names)};
+  DROP INDEX IF EXISTS ${names.quotedSchema}.${legacyDeadLetterIndexName(names)};
+END
+$relaybus_dead_letter_index$`;
+}
+
+/** The current dead-letter index (see {@link upgradeDeadLetterIndex}). */
+function deadLetterIndex(names: PostgresNames): string {
+  return `CREATE INDEX IF NOT EXISTS ${names.indexes.deliveryDead} ON ${names.deliveries} (lane, updated_at, id) WHERE status = 'dead'`;
+}
+
+/** The dead-letter index of 1.3.0 and earlier, which the 0.4.0 schema marker still describes. */
+function legacyDeadLetterIndex(names: PostgresNames): string {
+  return `CREATE INDEX IF NOT EXISTS ${legacyDeadLetterIndexName(names)} ON ${names.deliveries} (updated_at, id) WHERE status = 'dead'`;
+}
+
+/** The quoted name of the dead-letter index of 1.3.0 and earlier. */
+function legacyDeadLetterIndexName(names: PostgresNames): string {
+  return names.indexes.deliveryDead.replace(/_dead_lane_idx"$/, '_dead_idx"');
 }
 
 /** The completion history table, kept with `completionHistory: true`. */
@@ -263,7 +301,9 @@ $relaybus_payload_json$`;
  * without the payload conversion and the lane scope upgrade, and with the `jsonb` columns of 0.4.0. A 0.4.0 instance started next to 0.4.1,
  * or after a rollback, then still finds its marker and runs no schema statement, whose table locks could
  * deadlock with running claims. Whether the payload columns are converted is read from the column types
- * instead, and whether the lane scopes upgrade ran from the `scope` column (see {@link SetupStatements.schemaCurrent}).
+ * instead, whether the lane scopes upgrade ran from the `scope` column, and whether the dead-letter index
+ * upgrade ran from that index (see {@link SetupStatements.schemaCurrent}). The marker describes the
+ * dead-letter index of 1.3.0.
  */
 export function version040SchemaMarker(options: PostgresSchemaOptions = {}): string {
   const names = resolvePostgresNames(options);
@@ -274,10 +314,19 @@ export function version040SchemaMarker(options: PostgresSchemaOptions = {}): str
 function version040Marker(names: PostgresNames, statements: readonly string[]): string {
   const conversion = upgradePayloadToJson(names);
   const laneScopes = upgradeLaneScopes(names);
+  const deadLetters = upgradeDeadLetterIndex(names);
+  const currentDeadLetterIndex = deadLetterIndex(names);
   return postgresSchemaMarker(
     statements
-      .filter((statement) => statement !== conversion && statement !== laneScopes)
-      .map((statement) => statement.replace(PAYLOAD_COLUMNS, JSONB_PAYLOAD_COLUMNS)),
+      .filter(
+        (statement) =>
+          statement !== conversion && statement !== laneScopes && statement !== deadLetters,
+      )
+      .map((statement) =>
+        statement === currentDeadLetterIndex
+          ? legacyDeadLetterIndex(names)
+          : statement.replace(PAYLOAD_COLUMNS, JSONB_PAYLOAD_COLUMNS),
+      ),
   );
 }
 

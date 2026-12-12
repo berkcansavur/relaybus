@@ -120,7 +120,7 @@ describe('upgrade from 0.1.0', () => {
     );
     expect(indexes.rows.map((row) => row.indexname).sort()).toEqual([
       'relaybus_deliveries_completed_idx',
-      'relaybus_deliveries_dead_idx',
+      'relaybus_deliveries_dead_lane_idx',
       'relaybus_deliveries_event_handler_unique',
       'relaybus_deliveries_key_pending_idx',
       'relaybus_deliveries_lane_due_idx',

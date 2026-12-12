@@ -85,7 +85,7 @@ $relaybus_upgrade$",
   "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_lane_due_idx" ON "public"."relaybus_deliveries" (lane, available_at, id) WHERE status = 'pending'",
   "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_key_pending_idx" ON "public"."relaybus_deliveries" (lane, handler, key, sequence) WHERE key IS NOT NULL AND status = 'pending'",
   "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_completed_idx" ON "public"."relaybus_deliveries" (completed_at, id) WHERE status = 'completed'",
-  "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_idx" ON "public"."relaybus_deliveries" (updated_at, id) WHERE status = 'dead'",
+  "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_lane_idx" ON "public"."relaybus_deliveries" (lane, updated_at, id) WHERE status = 'dead'",
   "CREATE TABLE IF NOT EXISTS "public"."relaybus_lanes" (
   lane smallint PRIMARY KEY CHECK (lane >= 0 AND lane < 256),
   epoch bigint NOT NULL DEFAULT 0,
@@ -123,6 +123,18 @@ BEGIN
   END LOOP;
 END
 $relaybus_lane_scopes$",
+  "DO $relaybus_dead_letter_index$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_attribute
+    WHERE attrelid = to_regclass('"public"."relaybus_deliveries"') AND attname = 'lane' AND NOT attisdropped
+  ) THEN
+    RETURN;
+  END IF;
+  CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_lane_idx" ON "public"."relaybus_deliveries" (lane, updated_at, id) WHERE status = 'dead';
+  DROP INDEX IF EXISTS "public"."relaybus_deliveries_dead_idx";
+END
+$relaybus_dead_letter_index$",
   "COMMENT ON TABLE "public"."relaybus_lanes" IS 'relaybus schema ae44fe2cd55d06183921bc5e2bb0db92'",
 ]
 `;
@@ -213,7 +225,7 @@ $relaybus_upgrade$",
   "CREATE INDEX IF NOT EXISTS "x_deliveries_lane_due_idx" ON "bus"."x_deliveries" (lane, available_at, id) WHERE status = 'pending'",
   "CREATE INDEX IF NOT EXISTS "x_deliveries_key_pending_idx" ON "bus"."x_deliveries" (lane, handler, key, sequence) WHERE key IS NOT NULL AND status = 'pending'",
   "CREATE INDEX IF NOT EXISTS "x_deliveries_completed_idx" ON "bus"."x_deliveries" (completed_at, id) WHERE status = 'completed'",
-  "CREATE INDEX IF NOT EXISTS "x_deliveries_dead_idx" ON "bus"."x_deliveries" (updated_at, id) WHERE status = 'dead'",
+  "CREATE INDEX IF NOT EXISTS "x_deliveries_dead_lane_idx" ON "bus"."x_deliveries" (lane, updated_at, id) WHERE status = 'dead'",
   "CREATE TABLE IF NOT EXISTS "bus"."x_lanes" (
   lane smallint PRIMARY KEY CHECK (lane >= 0 AND lane < 256),
   epoch bigint NOT NULL DEFAULT 0,
@@ -251,6 +263,18 @@ BEGIN
   END LOOP;
 END
 $relaybus_lane_scopes$",
+  "DO $relaybus_dead_letter_index$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_attribute
+    WHERE attrelid = to_regclass('"bus"."x_deliveries"') AND attname = 'lane' AND NOT attisdropped
+  ) THEN
+    RETURN;
+  END IF;
+  CREATE INDEX IF NOT EXISTS "x_deliveries_dead_lane_idx" ON "bus"."x_deliveries" (lane, updated_at, id) WHERE status = 'dead';
+  DROP INDEX IF EXISTS "bus"."x_deliveries_dead_idx";
+END
+$relaybus_dead_letter_index$",
   "CREATE TABLE IF NOT EXISTS "bus"."x_completed_deliveries" (
   id text COLLATE "C" PRIMARY KEY,
   event_id text NOT NULL REFERENCES "bus"."x_events" (id) ON DELETE CASCADE,
@@ -350,7 +374,7 @@ $relaybus_upgrade$",
   "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_lane_due_idx" ON "public"."relaybus_deliveries" (lane, available_at, id) WHERE status = 'pending'",
   "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_key_pending_idx" ON "public"."relaybus_deliveries" (lane, handler, key, sequence) WHERE key IS NOT NULL AND status = 'pending'",
   "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_completed_idx" ON "public"."relaybus_deliveries" (completed_at, id) WHERE status = 'completed'",
-  "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_idx" ON "public"."relaybus_deliveries" (updated_at, id) WHERE status = 'dead'",
+  "CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_lane_idx" ON "public"."relaybus_deliveries" (lane, updated_at, id) WHERE status = 'dead'",
   "CREATE TABLE IF NOT EXISTS "public"."relaybus_lanes" (
   lane smallint PRIMARY KEY CHECK (lane >= 0 AND lane < 256),
   epoch bigint NOT NULL DEFAULT 0,
@@ -388,6 +412,18 @@ BEGIN
   END LOOP;
 END
 $relaybus_lane_scopes$",
+  "DO $relaybus_dead_letter_index$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_attribute
+    WHERE attrelid = to_regclass('"public"."relaybus_deliveries"') AND attname = 'lane' AND NOT attisdropped
+  ) THEN
+    RETURN;
+  END IF;
+  CREATE INDEX IF NOT EXISTS "relaybus_deliveries_dead_lane_idx" ON "public"."relaybus_deliveries" (lane, updated_at, id) WHERE status = 'dead';
+  DROP INDEX IF EXISTS "public"."relaybus_deliveries_dead_idx";
+END
+$relaybus_dead_letter_index$",
   "COMMENT ON TABLE "public"."relaybus_lanes" IS 'relaybus schema ae44fe2cd55d06183921bc5e2bb0db92'",
 ]
 `;
@@ -1810,7 +1846,12 @@ WHERE delivery.id = dead.id AND delivery.status = 'dead' RETURNING 1) SELECT cou
   JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relname = 'relaybus_lanes'
     AND a.attname = 'scope' AND NOT a.attisdropped
-) AS lane_scopes",
+) AS lane_scopes, EXISTS (
+  SELECT 1 FROM pg_catalog.pg_class AS c
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relname = 'relaybus_deliveries_dead_lane_idx'
+    AND c.relkind = 'i'
+) AS dead_letter_index",
     "setupLock": "SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended($1::text, 0))",
     "setupLockKey": "relaybus:public",
   },
@@ -3207,7 +3248,12 @@ WHERE delivery.id = dead.id AND delivery.status = 'dead' RETURNING 1) SELECT cou
   JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
   WHERE n.nspname = 'bus' AND c.relname = 'x_lanes'
     AND a.attname = 'scope' AND NOT a.attisdropped
-) AS lane_scopes",
+) AS lane_scopes, EXISTS (
+  SELECT 1 FROM pg_catalog.pg_class AS c
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'bus' AND c.relname = 'x_deliveries_dead_lane_idx'
+    AND c.relkind = 'i'
+) AS dead_letter_index",
     "setupLock": "SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended($1::text, 0))",
     "setupLockKey": "relaybus:bus",
   },
@@ -4554,7 +4600,12 @@ WHERE delivery.id = dead.id AND delivery.status = 'dead' RETURNING 1) SELECT cou
   JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relname = 'relaybus_lanes'
     AND a.attname = 'scope' AND NOT a.attisdropped
-) AS lane_scopes",
+) AS lane_scopes, EXISTS (
+  SELECT 1 FROM pg_catalog.pg_class AS c
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relname = 'relaybus_deliveries_dead_lane_idx'
+    AND c.relkind = 'i'
+) AS dead_letter_index",
     "setupLock": "SELECT true AS locked FROM pg_advisory_xact_lock(hashtextextended($1::text, 0))",
     "setupLockKey": "relaybus:public",
   },

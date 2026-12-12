@@ -101,7 +101,7 @@ function indexNames(index: (suffix: string) => string): PostgresNames['indexes']
     deliveryKeyPending: index('deliveries_key_pending_idx'),
     eventCreated: index('events_created_idx'),
     deliveryCompleted: index('deliveries_completed_idx'),
-    deliveryDead: index('deliveries_dead_idx'),
+    deliveryDead: index('deliveries_dead_lane_idx'),
     completionCompleted: index('completed_deliveries_completed_idx'),
     eventCompletionsCompleted: index('event_completions_completed_idx'),
     obsolete: [
