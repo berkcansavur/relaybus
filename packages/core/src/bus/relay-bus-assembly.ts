@@ -27,6 +27,7 @@ import { BusConnections } from './bus-connections.js';
 import { BusMaintenance } from './bus-maintenance.js';
 import { EventPublisher } from './event-publisher.js';
 import { EventReceiver } from './event-receiver.js';
+import { createLoggingObserver } from '../logging-observer.js';
 
 /** What the parts of a bus call back into the bus for. */
 export type RelayBusHooks = {
@@ -124,7 +125,10 @@ function resolveCore<TTransaction>(options: RelayBusOptions<TTransaction>): BusC
   const transactionTimeoutMs = resolveTransactionTimeout(options);
   const defaults = createHandlerDefaults(options);
   const logger = options.logger ?? console;
-  const notifier = new Notifier(options.observers ?? [], logger);
+  const notifier = new Notifier(
+    options.observers ?? [createLoggingObserver({ logger, events: ['dead'] })],
+    logger,
+  );
   const clock = options.clock ?? systemClock;
   return {
     store: options.store,

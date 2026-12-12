@@ -21,6 +21,9 @@ export interface PostgresSchemaOptions {
    */
   readonly completionHistory?: boolean;
   /**
+   * Prefer giving each service its own {@link schema} (see "One outbox per service" in the README); a lane scope
+   * only keeps services that still share one set of tables from waiting for each other's lanes.
+   *
    * The lanes this store leases, when several services share one set of tables. Each scope gets
    * 256 lanes of its own, so a worker of one scope never holds a lane another scope
    * needs; the deliveries a store writes go to the lanes of its scope. Lower-case letters, digits and
