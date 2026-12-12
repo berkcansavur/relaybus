@@ -69,8 +69,27 @@ describe('dead-letter index upgrade from 1.3.0', () => {
       payload_json: true,
       lane_scopes: true,
       dead_letter_index: true,
+      no_legacy_dead_letter_index: true,
     });
     await store.setup();
     expect(await deadLetterIndexes(schema)).toHaveLength(1);
+  });
+
+  it('rebuilds a dead-letter index that a failed concurrent build left invalid', async () => {
+    const schema = uniqueSchema();
+    const store = new PostgresEventStore({ pool: database.pool, schema });
+    await store.setup();
+    await database.pool.query(
+      `UPDATE pg_catalog.pg_index SET indisvalid = false
+       WHERE indexrelid = '"${schema}"."relaybus_deliveries_dead_lane_idx"'::regclass`,
+    );
+
+    await store.setup();
+
+    const valid = await database.pool.query<{ indisvalid: boolean }>(
+      `SELECT indisvalid FROM pg_catalog.pg_index
+       WHERE indexrelid = '"${schema}"."relaybus_deliveries_dead_lane_idx"'::regclass`,
+    );
+    expect(valid.rows).toEqual([{ indisvalid: true }]);
   });
 });

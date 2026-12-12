@@ -39,7 +39,8 @@ const CURRENT: Schema = { ...VERSION_130, deadLetterIndex: true };
 const PAYLOAD_STEP = 'DO $relaybus_payload_json$';
 const LANE_SCOPES_STEP = 'DO $relaybus_lane_scopes$';
 const DEAD_LETTER_STEP = 'DO $relaybus_dead_letter_index$';
-const UPGRADES = [[PAYLOAD_STEP], [LANE_SCOPES_STEP], [DEAD_LETTER_STEP]];
+const LEGACY_DROP_STEP = 'DROP INDEX IF EXISTS "public"."relaybus_deliveries_dead_idx"';
+const UPGRADES = [[PAYLOAD_STEP], [LANE_SCOPES_STEP], [LEGACY_DROP_STEP], [DEAD_LETTER_STEP]];
 
 /**
  * An executor that answers the schema check from a simulated lane table comment and payload column
@@ -67,6 +68,7 @@ function scriptedDatabase(
             payload_json: schema.payloadJson,
             lane_scopes: schema.laneScopes,
             dead_letter_index: schema.deadLetterIndex,
+            no_legacy_dead_letter_index: true,
           },
         ];
       }
@@ -128,12 +130,12 @@ describe('PostgresEventStore setup steps', () => {
   it('recognizes a 0.4.0 schema that another process created between the steps', async () => {
     const database = scriptedDatabase(
       { comment: null, payloadJson: false, laneScopes: false, deadLetterIndex: false },
-      (index) => (index === 3 ? VERSION_040 : null),
+      (index) => (index === 4 ? VERSION_040 : null),
     );
     await new PostgresEventStore({ executor: database.executor }).setup();
     expect(database.transactions).toEqual([
       ...UPGRADES,
-      [PAYLOAD_STEP, LANE_SCOPES_STEP, DEAD_LETTER_STEP],
+      [PAYLOAD_STEP, LANE_SCOPES_STEP, LEGACY_DROP_STEP, DEAD_LETTER_STEP],
     ]);
     expect(database.schema()).toEqual(CURRENT);
   });
@@ -146,8 +148,8 @@ describe('PostgresEventStore setup steps', () => {
       deadLetterIndex: false,
     });
     await new PostgresEventStore({ executor: database.executor }).setup();
-    expect(database.transactions.slice(0, 3)).toEqual(UPGRADES);
-    expect(database.transactions[3]).toHaveLength(createPostgresSchemaStatements().length);
+    expect(database.transactions.slice(0, 4)).toEqual(UPGRADES);
+    expect(database.transactions[4]).toHaveLength(createPostgresSchemaStatements().length);
     expect(database.schema()).toEqual(CURRENT);
   });
 
@@ -159,6 +161,6 @@ describe('PostgresEventStore setup steps', () => {
       deadLetterIndex: false,
     });
     await new PostgresEventStore({ executor: database.executor }).setup();
-    expect(database.transactions[3]).toHaveLength(createPostgresSchemaStatements().length);
+    expect(database.transactions[4]).toHaveLength(createPostgresSchemaStatements().length);
   });
 });

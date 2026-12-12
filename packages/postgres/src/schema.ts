@@ -112,6 +112,7 @@ function deliveryStatements(names: PostgresNames): string[] {
     `CREATE INDEX IF NOT EXISTS ${names.indexes.deliveryLaneDue} ON ${names.deliveries} (lane, available_at, id) WHERE status = 'pending'`,
     `CREATE INDEX IF NOT EXISTS ${names.indexes.deliveryKeyPending} ON ${names.deliveries} (lane, handler, key, sequence) WHERE key IS NOT NULL AND status = 'pending'`,
     `CREATE INDEX IF NOT EXISTS ${names.indexes.deliveryCompleted} ON ${names.deliveries} (completed_at, id) WHERE status = 'completed'`,
+    dropLegacyDeadLetterIndex(names),
     deadLetterIndex(names),
   ];
 }
@@ -174,13 +175,23 @@ $relaybus_lane_scopes$`;
 }
 
 /**
- * Replaces the dead-letter index on `(updated_at, id)` of 1.3.0 and earlier by
- * {@link PostgresNames.indexes.deliveryDead} on `(lane, updated_at, id)`, so a store purges the dead
- * letters of its own lanes without reading those of other scopes. Building the index blocks writes to
- * the delivery table while it runs; build it beforehand with `CREATE INDEX CONCURRENTLY` on a large
- * table. A no-op until the delivery table has its `lane` column, and once it ran.
+ * Drops the dead-letter index on `(updated_at, id)` of 1.3.0 and earlier, which
+ * {@link upgradeDeadLetterIndex} replaces. It runs in a transaction of its own before that upgrade, so
+ * it takes no lock but its own on the delivery table and cannot deadlock with a running claim.
+ */
+export function dropLegacyDeadLetterIndex(names: PostgresNames): string {
+  return `DROP INDEX IF EXISTS ${names.quotedSchema}.${legacyDeadLetterIndexName(names)}`;
+}
+
+/**
+ * Builds {@link PostgresNames.indexes.deliveryDead} on `(lane, updated_at, id)`, so a store purges the
+ * dead letters of its own lanes without reading those of other scopes, and rebuilds it when a
+ * `CREATE INDEX CONCURRENTLY` that failed left it invalid. Building the index blocks writes to the
+ * delivery table while it runs; build it beforehand with `CREATE INDEX CONCURRENTLY` on a large table.
+ * A no-op until the delivery table has its `lane` column, and once it ran.
  */
 export function upgradeDeadLetterIndex(names: PostgresNames): string {
+  const index = `${names.quotedSchema}.${names.indexes.deliveryDead}`;
   return `DO $relaybus_dead_letter_index$
 BEGIN
   IF NOT EXISTS (
@@ -189,8 +200,12 @@ BEGIN
   ) THEN
     RETURN;
   END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_index WHERE indexrelid = to_regclass('${index}') AND NOT indisvalid
+  ) THEN
+    DROP INDEX ${index};
+  END IF;
   ${deadLetterIndex(names)};
-  DROP INDEX IF EXISTS ${names.quotedSchema}.${legacyDeadLetterIndexName(names)};
 END
 $relaybus_dead_letter_index$`;
 }
@@ -315,12 +330,16 @@ function version040Marker(names: PostgresNames, statements: readonly string[]): 
   const conversion = upgradePayloadToJson(names);
   const laneScopes = upgradeLaneScopes(names);
   const deadLetters = upgradeDeadLetterIndex(names);
+  const legacyDrop = dropLegacyDeadLetterIndex(names);
   const currentDeadLetterIndex = deadLetterIndex(names);
   return postgresSchemaMarker(
     statements
       .filter(
         (statement) =>
-          statement !== conversion && statement !== laneScopes && statement !== deadLetters,
+          statement !== conversion &&
+          statement !== laneScopes &&
+          statement !== deadLetters &&
+          statement !== legacyDrop,
       )
       .map((statement) =>
         statement === currentDeadLetterIndex

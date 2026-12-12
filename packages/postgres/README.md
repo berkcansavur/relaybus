@@ -318,8 +318,9 @@ WHERE NOT EXISTS (SELECT 1 FROM "public"."relaybus_lanes" WHERE scope = 'orders'
 ```
 
 Since 1.3.1 the dead-letter index starts with the lane, so a store purges its own dead letters without reading other
-scopes'. `setup()` builds `deliveries_dead_lane_idx` and then drops the old `deliveries_dead_idx`; the build blocks writes to
-`deliveries` while it runs. 1.3.0 instances see the upgraded schema as current and keep running. On a large table swap the indexes beforehand
+scopes'. `setup()` drops the old `deliveries_dead_idx` and then builds `deliveries_dead_lane_idx`, each in a transaction of its
+own; the build blocks writes to `deliveries` while it runs, and rebuilds the index when a failed concurrent build left
+it invalid. 1.3.0 instances see the upgraded schema as current and keep running. On a large table swap the indexes beforehand
 without blocking, and `setup()` finds nothing left to do:
 
 ```sql

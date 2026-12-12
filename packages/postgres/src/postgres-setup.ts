@@ -1,6 +1,11 @@
 import { resolvePostgresNames, type PostgresSchemaOptions } from './names.js';
 import { type PostgresStoreState } from './postgres-store-state.js';
-import { upgradeDeadLetterIndex, upgradeLaneScopes, upgradePayloadToJson } from './schema.js';
+import {
+  dropLegacyDeadLetterIndex,
+  upgradeDeadLetterIndex,
+  upgradeLaneScopes,
+  upgradePayloadToJson,
+} from './schema.js';
 
 /** What the catalog says about the schema (see {@link SetupStatements.schemaCurrent}). */
 type SchemaState = {
@@ -10,15 +15,16 @@ type SchemaState = {
   readonly payloadJson: boolean;
   /** The lane table has its `scope` column. */
   readonly laneScopes: boolean;
-  /** The dead-letter index on the lane exists. */
+  /** The dead-letter index on the lane exists, valid, and the one of 1.3.0 is gone. */
   readonly deadLetterIndex: boolean;
 };
 
 /**
  * Brings the schema to the current statements under the setup lock (see
- * {@link PostgresEventStore.setup}): first the payload conversion, the lane scope upgrade and the
- * dead-letter index upgrade, each in a transaction of its own, then the other statements, unless the
- * schema carries the marker, which 0.4.0 writes too and which then needs only those three upgrades.
+ * {@link PostgresEventStore.setup}): first the payload conversion, the lane scope upgrade, the drop of
+ * the dead-letter index of 1.3.0 and the dead-letter index upgrade, each in a transaction of its own,
+ * then the other statements, unless the schema carries the marker, which 0.4.0 writes too and which
+ * then needs only those upgrades.
  */
 export class PostgresSetup<TTransaction> {
   readonly #state: PostgresStoreState<TTransaction>;
@@ -26,6 +32,8 @@ export class PostgresSetup<TTransaction> {
   readonly #payloadUpgrade: string;
   /** The lane scope upgrade. */
   readonly #laneScopesUpgrade: string;
+  /** The drop of the dead-letter index of 1.3.0. */
+  readonly #legacyDeadLetterIndexDrop: string;
   /** The dead-letter index upgrade. */
   readonly #deadLetterIndexUpgrade: string;
 
@@ -34,6 +42,7 @@ export class PostgresSetup<TTransaction> {
     const names = resolvePostgresNames(options);
     this.#payloadUpgrade = upgradePayloadToJson(names);
     this.#laneScopesUpgrade = upgradeLaneScopes(names);
+    this.#legacyDeadLetterIndexDrop = dropLegacyDeadLetterIndex(names);
     this.#deadLetterIndexUpgrade = upgradeDeadLetterIndex(names);
   }
 
@@ -50,6 +59,9 @@ export class PostgresSetup<TTransaction> {
       await this.#run(this.#laneScopesUpgrade, transaction);
     });
     await this.#underSetupLock(async (transaction) => {
+      await this.#run(this.#legacyDeadLetterIndexDrop, transaction);
+    });
+    await this.#underSetupLock(async (transaction) => {
       await this.#run(this.#deadLetterIndexUpgrade, transaction);
     });
     await this.#underSetupLock(async (transaction, schema) => {
@@ -57,6 +69,7 @@ export class PostgresSetup<TTransaction> {
       if (schema.marked) {
         await this.#run(this.#payloadUpgrade, transaction);
         await this.#run(this.#laneScopesUpgrade, transaction);
+        await this.#run(this.#legacyDeadLetterIndexDrop, transaction);
         await this.#run(this.#deadLetterIndexUpgrade, transaction);
         return;
       }
@@ -71,7 +84,8 @@ export class PostgresSetup<TTransaction> {
    * payload conversion goes first in a transaction of its own, so it holds no other table lock
    * while it waits for the event table (a completion locks deliveries before the event rows), and the
    * lane scope upgrade likewise holds no lock but the lane table's while it waits for running claims,
-   * and the dead-letter index upgrade none but the delivery table's.
+   * and the drop of the old dead-letter index and the build of the new one each take a single lock on the
+   * delivery table, so neither upgrades a lock it holds while a claim waits on it.
    */
   async #underSetupLock(
     work: (transaction: TTransaction, schema: SchemaState) => Promise<void>,
@@ -103,7 +117,8 @@ export class PostgresSetup<TTransaction> {
       marked: rows[0]!['marked'] === true,
       payloadJson: rows[0]!['payload_json'] === true,
       laneScopes: rows[0]!['lane_scopes'] === true,
-      deadLetterIndex: rows[0]!['dead_letter_index'] === true,
+      deadLetterIndex:
+        rows[0]!['dead_letter_index'] === true && rows[0]!['no_legacy_dead_letter_index'] === true,
     };
   }
 }

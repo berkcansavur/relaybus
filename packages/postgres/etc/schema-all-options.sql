@@ -100,6 +100,8 @@ CREATE INDEX IF NOT EXISTS "bus_deliveries_key_pending_idx" ON "events"."bus_del
 
 CREATE INDEX IF NOT EXISTS "bus_deliveries_completed_idx" ON "events"."bus_deliveries" (completed_at, id) WHERE status = 'completed';
 
+DROP INDEX IF EXISTS "events"."bus_deliveries_dead_idx";
+
 CREATE INDEX IF NOT EXISTS "bus_deliveries_dead_lane_idx" ON "events"."bus_deliveries" (lane, updated_at, id) WHERE status = 'dead';
 
 CREATE TABLE IF NOT EXISTS "events"."bus_lanes" (
@@ -153,8 +155,12 @@ BEGIN
   ) THEN
     RETURN;
   END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_index WHERE indexrelid = to_regclass('"events"."bus_deliveries_dead_lane_idx"') AND NOT indisvalid
+  ) THEN
+    DROP INDEX "events"."bus_deliveries_dead_lane_idx";
+  END IF;
   CREATE INDEX IF NOT EXISTS "bus_deliveries_dead_lane_idx" ON "events"."bus_deliveries" (lane, updated_at, id) WHERE status = 'dead';
-  DROP INDEX IF EXISTS "events"."bus_deliveries_dead_idx";
 END
 $relaybus_dead_letter_index$;
 
