@@ -305,6 +305,19 @@ describe('claim with nothing pending', () => {
     expect(await claim(store, ['h'], 'worker-1')).toHaveLength(1);
   });
 
+  it('does not probe every lane when only another lane scope has pending deliveries', async () => {
+    const { store, schema, scans } = await createScanCountingStore();
+    const other = new PostgresEventStore({ pool: database.pool, schema, laneScope: 'other' });
+    await other.setup();
+    await append(other, [{ event: createEnvelope({ key: 'k' }), handlers: ['other-h'] }]);
+
+    expect(await claim(store, ['h'], 'worker-1')).toEqual([]);
+    // The pending delivery is in the block of scope 'other', which this store never claims from.
+    expect(scans).toHaveLength(1);
+    expect(scans[0]!.seq + scans[0]!.idx).toBeLessThan(32);
+    expect(await claim(other, ['other-h'], 'worker-2')).toHaveLength(1);
+  });
+
   it('does not scan past retained dead letters to find the pending deliveries behind them', async () => {
     const { store, schema, scans } = await createScanCountingStore();
     await append(store, [{ event: createEnvelope({ key: 'k' }), handlers: ['h'] }]);

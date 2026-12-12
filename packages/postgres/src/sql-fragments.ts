@@ -57,6 +57,32 @@ export function laneInScope(names: PostgresNames, alias: string): string {
 }
 
 /**
+ * True when a lane range of the store's scope has a pending delivery: the default lanes, and for a scope
+ * other than the default its block too. One subquery per range, ordered by lane, so each seeks the
+ * pending index within its range; a bare EXISTS may scan past retained dead letters, and an OR of the
+ * ranges would walk the lanes of other scopes between them.
+ */
+export function anyPendingInScope(names: PostgresNames): string {
+  const start = laneBlockStart(names);
+  const ranges: Array<[string, string]> =
+    names.laneScope === undefined
+      ? [['0', String(LANE_COUNT - 1)]]
+      : [
+          ['0', String(LANE_COUNT - 1)],
+          [start, `${start} + ${LANE_COUNT - 1}`],
+        ];
+  return ranges
+    .map(
+      ([first, last]) => `(
+      SELECT pending.lane FROM ${names.deliveries} AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN ${first} AND ${last}
+      ORDER BY pending.lane LIMIT 1
+    ) IS NOT NULL`,
+    )
+    .join(' OR ');
+}
+
+/**
  * The lane of a delivery the store writes: {@link laneExpression} counted from the first lane of the
  * store's scope. Every delivery of one key the store writes shares one lane.
  */

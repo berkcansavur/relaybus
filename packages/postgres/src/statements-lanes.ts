@@ -1,5 +1,5 @@
 import type { PostgresNames } from './names.js';
-import { laneInScope } from './sql-fragments.js';
+import { anyPendingInScope, laneInScope } from './sql-fragments.js';
 import { CandidateStatements } from './statements-candidates.js';
 import {
   CLAIM_SCAN_WINDOW,
@@ -151,12 +151,9 @@ export class LaneStatements {
     LIMIT 1
   ) AS oldest
   WHERE (SELECT count FROM wanted) > 0
-    -- Evaluated once: with nothing pending at all, an idle claim reads one index entry, not one per lane.
-    -- Ordered by lane so it seeks the pending index; a bare EXISTS may scan past retained dead letters.
-    AND (
-      SELECT pending.lane FROM ${deliveries} AS pending
-      WHERE pending.status = 'pending' ORDER BY pending.lane LIMIT 1
-    ) IS NOT NULL
+    -- Evaluated once: with nothing pending in the store's lanes, an idle claim reads an index entry per lane
+    -- range, not one per lane; deliveries of other scopes sharing the tables do not count.
+    AND (${anyPendingInScope(this.#names)})
     AND ${freeLane('lane')} AND ${laneInScope(this.#names, 'lane')}
   ORDER BY oldest.available_at, oldest.id
   LIMIT (SELECT count FROM wanted) + ${FREE_LANE_SURPLUS}

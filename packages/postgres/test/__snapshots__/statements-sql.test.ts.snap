@@ -1193,12 +1193,17 @@ ORDER BY picked.due_at, picked.delivery_id",
     LIMIT 1
   ) AS oldest
   WHERE (SELECT count FROM wanted) > 0
-    -- Evaluated once: with nothing pending at all, an idle claim reads one index entry, not one per lane.
-    -- Ordered by lane so it seeks the pending index; a bare EXISTS may scan past retained dead letters.
-    AND (
+    -- Evaluated once: with nothing pending in the store's lanes, an idle claim reads an index entry per lane
+    -- range, not one per lane; deliveries of other scopes sharing the tables do not count.
+    AND ((
       SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' ORDER BY pending.lane LIMIT 1
-    ) IS NOT NULL
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1
+    ) IS NOT NULL OR (
+      SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 256 AND 256 + 255
+      ORDER BY pending.lane LIMIT 1
+    ) IS NOT NULL)
     AND (lane.lease_expires_at IS NULL OR lane.lease_expires_at <= $1::timestamptz
       OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND (lane.lane <= 255 OR lane.lane BETWEEN 256 AND 256 + 255)
   ORDER BY oldest.available_at, oldest.id
@@ -2541,12 +2546,13 @@ ORDER BY picked.due_at, picked.delivery_id",
     LIMIT 1
   ) AS oldest
   WHERE (SELECT count FROM wanted) > 0
-    -- Evaluated once: with nothing pending at all, an idle claim reads one index entry, not one per lane.
-    -- Ordered by lane so it seeks the pending index; a bare EXISTS may scan past retained dead letters.
-    AND (
+    -- Evaluated once: with nothing pending in the store's lanes, an idle claim reads an index entry per lane
+    -- range, not one per lane; deliveries of other scopes sharing the tables do not count.
+    AND ((
       SELECT pending.lane FROM "bus"."x_deliveries" AS pending
-      WHERE pending.status = 'pending' ORDER BY pending.lane LIMIT 1
-    ) IS NOT NULL
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1
+    ) IS NOT NULL)
     AND (lane.lease_expires_at IS NULL OR lane.lease_expires_at <= $1::timestamptz
       OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND lane.lane <= 255
   ORDER BY oldest.available_at, oldest.id
@@ -3917,12 +3923,13 @@ ORDER BY picked.due_at, picked.delivery_id",
     LIMIT 1
   ) AS oldest
   WHERE (SELECT count FROM wanted) > 0
-    -- Evaluated once: with nothing pending at all, an idle claim reads one index entry, not one per lane.
-    -- Ordered by lane so it seeks the pending index; a bare EXISTS may scan past retained dead letters.
-    AND (
+    -- Evaluated once: with nothing pending in the store's lanes, an idle claim reads an index entry per lane
+    -- range, not one per lane; deliveries of other scopes sharing the tables do not count.
+    AND ((
       SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' ORDER BY pending.lane LIMIT 1
-    ) IS NOT NULL
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1
+    ) IS NOT NULL)
     AND (lane.lease_expires_at IS NULL OR lane.lease_expires_at <= $1::timestamptz
       OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND lane.lane <= 255
   ORDER BY oldest.available_at, oldest.id
