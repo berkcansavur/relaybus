@@ -19,21 +19,22 @@ export class PurgeStatements {
   purgeCompletedBatch(): string {
     return this.#purgeBatch(this.#names.deliveries, {
       condition: `status = 'completed' AND completed_at < $1::timestamptz AND ${ownLane(this.#names, 'purged')}`,
-      orderColumn: 'completed_at',
+      order: 'completed_at, id',
     });
   }
 
   purgeCompletionHistoryBatch(): string {
     return this.#purgeBatch(this.#names.completions, {
       condition: `completed_at < $1::timestamptz`,
-      orderColumn: 'completed_at',
+      order: 'completed_at, id',
     });
   }
 
   purgeDeadBatch(): string {
     return this.#purgeBatch(this.#names.deliveries, {
       condition: `status = 'dead' AND updated_at < $1::timestamptz AND ${ownLane(this.#names, 'purged')}`,
-      orderColumn: 'updated_at',
+      // In the order of the dead-letter index, so a batch reads only its rows, not every dead letter.
+      order: 'lane, updated_at, id',
     });
   }
 
@@ -120,12 +121,12 @@ WHERE event.id = ANY (ARRAY(SELECT jsonb_array_elements_text($1::jsonb)))
 
   #purgeBatch(
     table: string,
-    { condition, orderColumn }: { readonly condition: string; readonly orderColumn: string },
+    { condition, order }: { readonly condition: string; readonly order: string },
   ): string {
     return `WITH batch AS MATERIALIZED (
   SELECT purged.id FROM ${table} AS purged
   WHERE ${condition}
-  ORDER BY ${orderColumn}, id
+  ORDER BY ${order}
   LIMIT $2::int
   FOR UPDATE SKIP LOCKED
 ), deleted AS (

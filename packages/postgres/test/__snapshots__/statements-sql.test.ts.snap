@@ -1617,7 +1617,7 @@ SELECT event_id FROM deleted",
     "purgeDeadBatch": "WITH batch AS MATERIALIZED (
   SELECT purged.id FROM "public"."relaybus_deliveries" AS purged
   WHERE status = 'dead' AND updated_at < $1::timestamptz AND purged.lane BETWEEN 256 AND 256 + 255
-  ORDER BY updated_at, id
+  ORDER BY lane, updated_at, id
   LIMIT $2::int
   FOR UPDATE SKIP LOCKED
 ), deleted AS (
@@ -2973,7 +2973,7 @@ SELECT event_id FROM deleted",
     "purgeDeadBatch": "WITH batch AS MATERIALIZED (
   SELECT purged.id FROM "bus"."x_deliveries" AS purged
   WHERE status = 'dead' AND updated_at < $1::timestamptz AND purged.lane BETWEEN 0 AND 0 + 255
-  ORDER BY updated_at, id
+  ORDER BY lane, updated_at, id
   LIMIT $2::int
   FOR UPDATE SKIP LOCKED
 ), deleted AS (
@@ -4371,7 +4371,7 @@ SELECT event_id FROM deleted",
     "purgeDeadBatch": "WITH batch AS MATERIALIZED (
   SELECT purged.id FROM "public"."relaybus_deliveries" AS purged
   WHERE status = 'dead' AND updated_at < $1::timestamptz AND purged.lane BETWEEN 0 AND 0 + 255
-  ORDER BY updated_at, id
+  ORDER BY lane, updated_at, id
   LIMIT $2::int
   FOR UPDATE SKIP LOCKED
 ), deleted AS (
