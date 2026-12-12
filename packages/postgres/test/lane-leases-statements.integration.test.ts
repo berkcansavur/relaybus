@@ -260,3 +260,39 @@ describe('interleavings of two statements of one call', () => {
     expect(await store.listDeliveries({ eventId: event.id })).toHaveLength(1);
   });
 });
+
+describe('claim with nothing pending', () => {
+  it('reads the deliveries table once, not once per free lane', async () => {
+    const schema = uniqueSchema();
+    const inner = new PgExecutor(database.pool);
+    const deliveryScans: number[] = [];
+    const executor: PostgresExecutor<PoolClient> = {
+      transaction: (work) => inner.transaction(work),
+      query: (sql, parameters, transaction) =>
+        transaction === undefined && sql.includes('free_lanes AS MATERIALIZED')
+          ? // Runs the claim in a transaction of its own to read the scans it made on the deliveries table.
+            inner.transaction(async (client) => {
+              const result = await inner.query(sql, parameters, client);
+              const [scans] = await inner.query(
+                `SELECT (coalesce(seq_scan, 0) + coalesce(idx_scan, 0))::text AS scans
+                 FROM pg_stat_xact_user_tables WHERE schemaname = $1 AND relname = 'relaybus_deliveries'`,
+                [schema],
+                client,
+              );
+              deliveryScans.push(Number(scans?.['scans'] ?? 0));
+              return result;
+            })
+          : inner.query(sql, parameters, transaction),
+    };
+    const store = new PostgresEventStore({ executor, schema });
+    await store.setup();
+
+    expect(await claim(store, ['h'], 'worker-1')).toEqual([]);
+    // A handful of fixed reads; without the check for any pending delivery first, one more per lane (over 256).
+    expect(deliveryScans).toHaveLength(1);
+    expect(deliveryScans[0]).toBeLessThan(32);
+
+    await append(store, [{ event: createEnvelope({ key: 'k' }), handlers: ['h'] }]);
+    expect(await claim(store, ['h'], 'worker-1')).toHaveLength(1);
+  });
+});

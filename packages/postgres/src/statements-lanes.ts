@@ -150,7 +150,10 @@ export class LaneStatements {
     ORDER BY delivery.available_at, delivery.id
     LIMIT 1
   ) AS oldest
-  WHERE (SELECT count FROM wanted) > 0 AND ${freeLane('lane')} AND ${laneInScope(this.#names, 'lane')}
+  WHERE (SELECT count FROM wanted) > 0
+    -- Evaluated once: with nothing pending at all, an idle claim reads one index entry, not one per lane.
+    AND EXISTS (SELECT 1 FROM ${deliveries} AS pending WHERE pending.status = 'pending')
+    AND ${freeLane('lane')} AND ${laneInScope(this.#names, 'lane')}
   ORDER BY oldest.available_at, oldest.id
   LIMIT (SELECT count FROM wanted) + ${FREE_LANE_SURPLUS}
 `;
