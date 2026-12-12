@@ -1601,11 +1601,15 @@ SELECT event_id FROM deleted",
 )
 SELECT event_id FROM deleted",
     "purgeDeadBatch": "WITH batch AS MATERIALIZED (
-  SELECT purged.id FROM "public"."relaybus_deliveries" AS purged
-  WHERE status = 'dead' AND updated_at < $1::timestamptz AND purged.lane BETWEEN 256 AND 256 + 255
-  ORDER BY lane, updated_at, id
+  SELECT purged.id FROM generate_series(256, 256 + 255) AS own (lane)
+  CROSS JOIN LATERAL (
+    SELECT purged.id FROM "public"."relaybus_deliveries" AS purged
+    WHERE purged.status = 'dead' AND purged.lane = own.lane AND purged.updated_at < $1::timestamptz
+    ORDER BY purged.updated_at, purged.id
+    LIMIT $2::int
+    FOR UPDATE SKIP LOCKED
+  ) AS purged
   LIMIT $2::int
-  FOR UPDATE SKIP LOCKED
 ), deleted AS (
   DELETE FROM "public"."relaybus_deliveries" AS delivery USING batch WHERE delivery.id = batch.id RETURNING delivery.event_id
 )
@@ -2947,11 +2951,15 @@ SELECT event_id FROM deleted",
 )
 SELECT event_id FROM deleted",
     "purgeDeadBatch": "WITH batch AS MATERIALIZED (
-  SELECT purged.id FROM "bus"."x_deliveries" AS purged
-  WHERE status = 'dead' AND updated_at < $1::timestamptz AND purged.lane BETWEEN 0 AND 0 + 255
-  ORDER BY lane, updated_at, id
+  SELECT purged.id FROM generate_series(0, 0 + 255) AS own (lane)
+  CROSS JOIN LATERAL (
+    SELECT purged.id FROM "bus"."x_deliveries" AS purged
+    WHERE purged.status = 'dead' AND purged.lane = own.lane AND purged.updated_at < $1::timestamptz
+    ORDER BY purged.updated_at, purged.id
+    LIMIT $2::int
+    FOR UPDATE SKIP LOCKED
+  ) AS purged
   LIMIT $2::int
-  FOR UPDATE SKIP LOCKED
 ), deleted AS (
   DELETE FROM "bus"."x_deliveries" AS delivery USING batch WHERE delivery.id = batch.id RETURNING delivery.event_id
 )
@@ -4335,11 +4343,15 @@ SELECT event_id FROM deleted",
 )
 SELECT event_id FROM deleted",
     "purgeDeadBatch": "WITH batch AS MATERIALIZED (
-  SELECT purged.id FROM "public"."relaybus_deliveries" AS purged
-  WHERE status = 'dead' AND updated_at < $1::timestamptz AND purged.lane BETWEEN 0 AND 0 + 255
-  ORDER BY lane, updated_at, id
+  SELECT purged.id FROM generate_series(0, 0 + 255) AS own (lane)
+  CROSS JOIN LATERAL (
+    SELECT purged.id FROM "public"."relaybus_deliveries" AS purged
+    WHERE purged.status = 'dead' AND purged.lane = own.lane AND purged.updated_at < $1::timestamptz
+    ORDER BY purged.updated_at, purged.id
+    LIMIT $2::int
+    FOR UPDATE SKIP LOCKED
+  ) AS purged
   LIMIT $2::int
-  FOR UPDATE SKIP LOCKED
 ), deleted AS (
   DELETE FROM "public"."relaybus_deliveries" AS delivery USING batch WHERE delivery.id = batch.id RETURNING delivery.event_id
 )

@@ -1,5 +1,5 @@
-import type { PostgresNames } from './names.js';
-import { ownLane } from './sql-fragments.js';
+import { LANE_COUNT, type PostgresNames } from './names.js';
+import { laneBlockStart, ownLane } from './sql-fragments.js';
 import { countChanged } from './statement-fragments.js';
 
 /** Statements that purge old deliveries and the events nothing references. */
@@ -31,11 +31,21 @@ export class PurgeStatements {
   }
 
   purgeDeadBatch(): string {
-    return this.#purgeBatch(this.#names.deliveries, {
-      condition: `status = 'dead' AND updated_at < $1::timestamptz AND ${ownLane(this.#names, 'purged')}`,
-      // In the order of the dead-letter index, so a batch reads only its rows, not every dead letter.
-      order: 'lane, updated_at, id',
-    });
+    const start = laneBlockStart(this.#names);
+    // One probe per lane of the dead-letter index (lane, updated_at, id): the cutoff bounds each probe, so
+    // dead letters kept for later are never read, however many the scope retains.
+    return this.#deleteBatch(
+      this.#names.deliveries,
+      `SELECT purged.id FROM generate_series(${start}, ${start} + ${LANE_COUNT - 1}) AS own (lane)
+  CROSS JOIN LATERAL (
+    SELECT purged.id FROM ${this.#names.deliveries} AS purged
+    WHERE purged.status = 'dead' AND purged.lane = own.lane AND purged.updated_at < $1::timestamptz
+    ORDER BY purged.updated_at, purged.id
+    LIMIT $2::int
+    FOR UPDATE SKIP LOCKED
+  ) AS purged
+  LIMIT $2::int`,
+    );
   }
 
   /**
@@ -123,12 +133,20 @@ WHERE event.id = ANY (ARRAY(SELECT jsonb_array_elements_text($1::jsonb)))
     table: string,
     { condition, order }: { readonly condition: string; readonly order: string },
   ): string {
-    return `WITH batch AS MATERIALIZED (
-  SELECT purged.id FROM ${table} AS purged
+    return this.#deleteBatch(
+      table,
+      `SELECT purged.id FROM ${table} AS purged
   WHERE ${condition}
   ORDER BY ${order}
   LIMIT $2::int
-  FOR UPDATE SKIP LOCKED
+  FOR UPDATE SKIP LOCKED`,
+    );
+  }
+
+  /** Deletes the rows `batch` selects and locks, returning the event id of each. */
+  #deleteBatch(table: string, batch: string): string {
+    return `WITH batch AS MATERIALIZED (
+  ${batch}
 ), deleted AS (
   DELETE FROM ${table} AS delivery USING batch WHERE delivery.id = batch.id RETURNING delivery.event_id
 )
