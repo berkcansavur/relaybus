@@ -1,4 +1,5 @@
 import type { PostgresNames } from './names.js';
+import { ownLane } from './sql-fragments.js';
 import { countChanged } from './statement-fragments.js';
 
 /** Statements that purge old deliveries and the events nothing references. */
@@ -17,7 +18,7 @@ export class PurgeStatements {
    */
   purgeCompletedBatch(): string {
     return this.#purgeBatch(this.#names.deliveries, {
-      condition: `status = 'completed' AND completed_at < $1::timestamptz`,
+      condition: `status = 'completed' AND completed_at < $1::timestamptz AND ${ownLane(this.#names, 'purged')}`,
       orderColumn: 'completed_at',
     });
   }
@@ -31,7 +32,7 @@ export class PurgeStatements {
 
   purgeDeadBatch(): string {
     return this.#purgeBatch(this.#names.deliveries, {
-      condition: `status = 'dead' AND updated_at < $1::timestamptz`,
+      condition: `status = 'dead' AND updated_at < $1::timestamptz AND ${ownLane(this.#names, 'purged')}`,
       orderColumn: 'updated_at',
     });
   }
@@ -122,7 +123,7 @@ WHERE event.id = ANY (ARRAY(SELECT jsonb_array_elements_text($1::jsonb)))
     { condition, orderColumn }: { readonly condition: string; readonly orderColumn: string },
   ): string {
     return `WITH batch AS MATERIALIZED (
-  SELECT id FROM ${table}
+  SELECT purged.id FROM ${table} AS purged
   WHERE ${condition}
   ORDER BY ${orderColumn}, id
   LIMIT $2::int

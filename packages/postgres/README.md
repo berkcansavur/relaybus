@@ -204,8 +204,11 @@ handler ids must be unique across the services that share the tables (prefix the
 new PostgresEventStore({ pool, laneScope: 'orders' });
 ```
 
-The services still share the tables' indexes and vacuum, and `statistics()`, `listDeliveries`, `requeue`, `purge` and
-notifications stay table-wide. A service on another database gets its own tables there by itself.
+`statistics()`, `listDeliveries`, `requeue` and `purge` of a store see only its own lanes, so one service never counts,
+lists, requeues or deletes another's deliveries, and a worker with nothing due reads only the lanes of its scope that
+hold pending deliveries. The services still share the tables' indexes, vacuum and notifications, and the completion
+history and the events, which carry no lane: the shortest `retention.completed` of the services sharing the tables
+bounds both. A service on another database gets its own tables there by itself.
 
 ### Moving a service to other tables
 
@@ -270,7 +273,10 @@ for each other's leases.
 - Allocating the block takes a connection of its own (it runs under an advisory lock in its own transaction). With a
   pool of one connection, call `setup()` (or allocate the block beforehand, see below) before publishing inside a
   transaction. Once the block exists, a publish inside a transaction looks it up in that transaction.
-- Statistics, `listDeliveries`, `requeue`, `purge` and notifications stay table-wide.
+- `statistics()`, `listDeliveries`, `requeue` and `purge` cover the store's own lanes: the block of a scoped store,
+  lanes 0-255 of the default scope. Dead letters a service left in the default lanes before the move are listed and
+  requeued through a store of the default scope. The completion history, orphaned events and notifications stay
+  table-wide.
 - Roll out in two steps: first run 1.2.0 or newer in every process with the default scope (1.1.0 and older scan all
   lanes and reject lease tokens of lanes above 255), then set `laneScope`.
 

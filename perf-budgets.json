@@ -211,9 +211,9 @@
     "description": "Sequential scans of deliveries or events in that publish."
   },
   "postgres.explain.claimIdle.buffers": {
-    "budget": 600,
+    "budget": 700,
     "unit": "buffers",
-    "description": "Shared buffers of a claim on an idle store holding 5,000 deliveries due in an hour, after 5,000 completed ones were vacuumed away."
+    "description": "Shared buffers of a claim on an idle store holding 5,000 deliveries due in an hour, after 5,000 completed ones were vacuumed away. Every lane holds one, so the claim seeks the earliest pending delivery of each of the 256 lanes; lanes with nothing pending cost nothing."
   },
   "postgres.explain.claimIdle.largeTableSequentialScans": {
     "budget": 0,

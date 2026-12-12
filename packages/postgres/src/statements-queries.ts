@@ -1,7 +1,7 @@
 import type { DeliveryQuery } from '@relaybus/core';
 import type { PostgresParameter } from './executor.js';
 import type { PostgresNames } from './names.js';
-import { isoText } from './sql-fragments.js';
+import { isoText, ownLane } from './sql-fragments.js';
 import {
   countChanged,
   eventColumns,
@@ -57,12 +57,17 @@ export class QueryStatements {
     this.#names = names;
   }
 
-  /** Parameters: `[deliveryIdsJson, now]`. The dead rows are locked in id order first. */
+  /**
+   * Parameters: `[deliveryIdsJson, now]`. The dead rows are locked in id order first. Only the store's own
+   * lanes count, so a service never requeues another's dead letters; a store of the default scope requeues
+   * the ones a service left in the default lanes before it moved to a scope.
+   */
   get requeue(): string {
     const deliveries = this.#names.deliveries;
     return countChanged(`WITH dead AS MATERIALIZED (
   SELECT delivery.id FROM ${deliveries} AS delivery
   WHERE delivery.id = ANY (ARRAY(SELECT jsonb_array_elements_text($1::jsonb))) AND delivery.status = 'dead'
+    AND ${ownLane(this.#names, 'delivery')}
   ORDER BY delivery.id
   FOR NO KEY UPDATE
 )
@@ -100,6 +105,7 @@ WHERE delivery.id = dead.id AND delivery.status = 'dead'`);
   #currentDeliveries(filters: ListFilters): string {
     const inFlight = `(delivery.status = 'pending' AND delivery.id = ANY (lane.in_flight))`;
     const whereCurrent = [
+      ownLane(this.#names, 'delivery'),
       ...listConditions(filters, 'delivery'),
       ...(filters.status === undefined
         ? []
@@ -121,7 +127,7 @@ WHERE delivery.id = dead.id AND delivery.status = 'dead'`);
 FROM ${this.#names.deliveries} AS delivery
 JOIN ${this.#names.lanes} AS lane ON lane.lane = delivery.lane
 JOIN ${this.#names.events} AS event ON event.id = delivery.event_id
-${whereCurrent.length === 0 ? '' : `WHERE ${whereCurrent.join(' AND ')}`}`;
+WHERE ${whereCurrent.join(' AND ')}`;
   }
 
   /** The completion history records, listed as `completed`. */
@@ -143,15 +149,15 @@ ${common('done').length === 0 ? '' : `WHERE ${common('done').join(' AND ')}`}`;
 
   /**
    * Counts of rows by stored status (`pending` includes running deliveries;
-   * `completed` rows exist only after an upgrade from 0.1.0). Each count is
-   * answered from a partial index.
+   * `completed` rows exist only after an upgrade from 0.1.0) in the store's lanes.
+   * Each count is answered from a partial index.
    */
   get countByStatus(): string {
     const deliveries = this.#names.deliveries;
     return ['pending', 'dead', 'completed']
       .map(
         (status) =>
-          `SELECT '${status}' AS status, count(*)::text AS count FROM ${deliveries} WHERE status = '${status}'`,
+          `SELECT '${status}' AS status, count(*)::text AS count FROM ${deliveries} AS delivery WHERE delivery.status = '${status}' AND ${ownLane(this.#names, 'delivery')}`,
       )
       .join('\nUNION ALL\n');
   }
@@ -161,7 +167,8 @@ ${common('done').length === 0 ? '' : `WHERE ${common('done').join(' AND ')}`}`;
     return `SELECT count(*)::text AS count
 FROM ${this.#names.lanes} AS lane
 CROSS JOIN LATERAL unnest(lane.in_flight) AS flying (id)
-JOIN ${this.#names.deliveries} AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'`;
+JOIN ${this.#names.deliveries} AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'
+WHERE ${ownLane(this.#names, 'lane')}`;
   }
 
   get countCompletionHistory(): string {
@@ -185,10 +192,11 @@ JOIN ${this.#names.deliveries} AS delivery ON delivery.id = flying.id AND delive
       AND delivery.available_at <= $1::timestamptz AND delivery.id <> ALL (lane.in_flight)
     ORDER BY delivery.available_at LIMIT 1
   ) AS waiting
+  WHERE ${ownLane(this.#names, 'lane')}
   UNION ALL
   SELECT lane.lease_expires_at AS due_at
   FROM ${lanes} AS lane
-  WHERE lane.lease_expires_at <= $1::timestamptz AND NOT ${noRunningDelivery(this.#names, 'lane')}
+  WHERE ${ownLane(this.#names, 'lane')} AND lane.lease_expires_at <= $1::timestamptz AND NOT ${noRunningDelivery(this.#names, 'lane')}
 ) AS due`;
   }
 }

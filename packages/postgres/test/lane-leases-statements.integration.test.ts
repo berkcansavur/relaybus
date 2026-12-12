@@ -276,14 +276,20 @@ describe('claim with nothing pending', () => {
       query: (sql, parameters, transaction) =>
         transaction === undefined && sql.includes('free_lanes AS MATERIALIZED')
           ? inner.transaction(async (client) => {
+              // The counters also hold the backend's earlier statements until they are flushed: count the difference.
+              const count = async (): Promise<{ seq: number; idx: number }> => {
+                const [row] = await inner.query(
+                  `SELECT coalesce(seq_scan, 0)::int AS seq, coalesce(idx_scan, 0)::int AS idx
+                   FROM pg_stat_xact_user_tables WHERE schemaname = $1 AND relname = 'relaybus_deliveries'`,
+                  [schema],
+                  client,
+                );
+                return { seq: Number(row?.['seq'] ?? 0), idx: Number(row?.['idx'] ?? 0) };
+              };
+              const before = await count();
               const result = await inner.query(sql, parameters, client);
-              const [row] = await inner.query(
-                `SELECT coalesce(seq_scan, 0)::int AS seq, coalesce(idx_scan, 0)::int AS idx
-                 FROM pg_stat_xact_user_tables WHERE schemaname = $1 AND relname = 'relaybus_deliveries'`,
-                [schema],
-                client,
-              );
-              scans.push({ seq: Number(row?.['seq'] ?? 0), idx: Number(row?.['idx'] ?? 0) });
+              const after = await count();
+              scans.push({ seq: after.seq - before.seq, idx: after.idx - before.idx });
               return result;
             })
           : inner.query(sql, parameters, transaction),
@@ -316,6 +322,22 @@ describe('claim with nothing pending', () => {
     expect(scans).toHaveLength(1);
     expect(scans[0]!.seq + scans[0]!.idx).toBeLessThan(32);
     expect(await claim(other, ['other-h'], 'worker-2')).toHaveLength(1);
+  });
+
+  it('probes only the lanes that have pending deliveries when they are all due later', async () => {
+    const { store, schema, scans } = await createScanCountingStore();
+    await append(store, [
+      { event: createEnvelope({ key: 'a' }), handlers: ['h'] },
+      { event: createEnvelope({ key: 'b' }), handlers: ['h'] },
+    ]);
+    await database.pool.query(
+      `UPDATE "${schema}".relaybus_deliveries SET available_at = now() + interval '1 day'`,
+    );
+
+    expect(await claim(store, ['h'], 'worker-1')).toEqual([]);
+    // Two lanes hold retries due later: a seek per lane found and one past them, not a probe per lane (over 256).
+    expect(scans).toHaveLength(1);
+    expect(scans[0]!.seq + scans[0]!.idx).toBeLessThan(32);
   });
 
   it('does not scan past retained dead letters to find the pending deliveries behind them', async () => {

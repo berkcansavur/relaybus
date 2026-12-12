@@ -327,7 +327,9 @@ describe('lane scopes', () => {
     await publish(scoped, second, 'orders.handler');
     const [running] = await claim(scoped, ['orders.handler'], 'worker-b');
     expect(running!.event.id).toBe(second.id);
-    expect(await scoped.requeue([head!.deliveryId], new Date())).toBe(1);
+    // A leftover of the default lanes is requeued through a store of the default scope.
+    expect(await scoped.requeue([head!.deliveryId], new Date())).toBe(0);
+    expect(await old.requeue([head!.deliveryId], new Date())).toBe(1);
 
     // worker-c can lease the default lane, but the key runs in the block.
     expect(await claim(scoped, ['orders.handler'], 'worker-c')).toEqual([]);
@@ -368,7 +370,9 @@ describe('lane scopes', () => {
       now,
     });
     expect(lost!.event.id).toBe(followers[0]!.id);
-    expect(await scoped.requeue([head!.deliveryId], new Date())).toBe(1);
+    // A leftover of the default lanes is requeued through a store of the default scope.
+    expect(await scoped.requeue([head!.deliveryId], new Date())).toBe(0);
+    expect(await old.requeue([head!.deliveryId], new Date())).toBe(1);
 
     const later = new Date(Date.now() + 2_000);
     const picked = await scoped.claim({

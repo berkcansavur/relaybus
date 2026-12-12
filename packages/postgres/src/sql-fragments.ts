@@ -57,12 +57,23 @@ export function laneInScope(names: PostgresNames, alias: string): string {
 }
 
 /**
- * True when a lane range of the store's scope has a pending delivery: the default lanes, and for a scope
- * other than the default its block too. One subquery per range, ordered by lane, so each seeks the
- * pending index within its range; a bare EXISTS may scan past retained dead letters, and an OR of the
- * ranges would walk the lanes of other scopes between them.
+ * Whether lane `alias.lane` holds deliveries the store writes: the {@link LANE_COUNT} lanes from
+ * {@link laneBlockStart}. Statistics, listings, requeues and purges see only these, so services
+ * sharing the tables under different scopes never count, list, requeue or purge each other's deliveries.
  */
-export function anyPendingInScope(names: PostgresNames): string {
+export function ownLane(names: PostgresNames, alias: string): string {
+  const start = laneBlockStart(names);
+  return `${alias}.lane BETWEEN ${start} AND ${start} + ${LANE_COUNT - 1}`;
+}
+
+/**
+ * The lanes of the store's scope that have a pending delivery, with the earliest `available_at` of each,
+ * as a subquery yielding `lane` and `earliest`: the default lanes, and for a scope other than the default
+ * its block too. A loose index scan per range seeks the first pending delivery of the next lane, one index
+ * descent per lane that has one, so a claim never probes a lane with nothing pending (whatever other scopes
+ * or dead letters the tables hold), nor one whose deliveries are all due later.
+ */
+export function pendingLanes(names: PostgresNames): string {
   const start = laneBlockStart(names);
   const ranges: Array<[string, string]> =
     names.laneScope === undefined
@@ -71,15 +82,20 @@ export function anyPendingInScope(names: PostgresNames): string {
           ['0', String(LANE_COUNT - 1)],
           [start, `${start} + ${LANE_COUNT - 1}`],
         ];
+  const firstOfNextLane = (after: string, last: string): string =>
+    `SELECT pending.lane, pending.available_at FROM ${names.deliveries} AS pending
+      WHERE pending.status = 'pending' AND pending.lane ${after} AND pending.lane <= ${last}
+      ORDER BY pending.lane, pending.available_at LIMIT 1`;
   return ranges
     .map(
-      ([first, last]) => `(
-      SELECT pending.lane FROM ${names.deliveries} AS pending
-      WHERE pending.status = 'pending' AND pending.lane BETWEEN ${first} AND ${last}
-      ORDER BY pending.lane LIMIT 1
-    ) IS NOT NULL`,
+      ([first, last]) => `(WITH RECURSIVE found (lane, earliest) AS (
+    (${firstOfNextLane(`>= ${first}`, last)})
+    UNION ALL
+    SELECT next.lane, next.available_at FROM found
+    CROSS JOIN LATERAL (${firstOfNextLane('> found.lane', last)}) AS next
+  ) SELECT found.lane, found.earliest FROM found)`,
     )
-    .join(' OR ');
+    .join('\n  UNION ALL\n  ');
 }
 
 /**

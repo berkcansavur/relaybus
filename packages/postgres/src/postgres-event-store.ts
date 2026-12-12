@@ -343,12 +343,14 @@ export class PostgresEventStore<TTransaction = PoolClient> implements EventStore
     return this.#maintenance.relinquish(leaseOwner);
   }
 
+  /** Lists the deliveries of the store's lane scope (see {@link PostgresSchemaOptions.laneScope}). */
   listDeliveries(query: DeliveryQuery): Promise<DeliveryRecord[]> {
-    return this.#maintenance.listDeliveries(query);
+    return this.#laneScope.ensure().then(() => this.#maintenance.listDeliveries(query));
   }
 
+  /** Requeues the given dead deliveries of the store's lane scope; those of other scopes are left as they are. */
   requeue(deliveryIds: readonly string[], now: Date): Promise<number> {
-    return this.#maintenance.requeue(deliveryIds, now);
+    return this.#laneScope.ensure().then(() => this.#maintenance.requeue(deliveryIds, now));
   }
 
   /**
@@ -358,14 +360,16 @@ export class PostgresEventStore<TTransaction = PoolClient> implements EventStore
    * have no delivery at all are removed: they are what a publish leaves behind
    * when its last delivery was purged in the same instant, or when no handler
    * was subscribed. Events that a concurrent publish is attaching a delivery
-   * to are skipped and kept.
+   * to are skipped and kept. Only the deliveries of the store's lane scope are
+   * purged, so stores of other scopes sharing the tables keep their own retention.
    */
   purge(request: PurgeRequest): Promise<PurgeResult> {
-    return this.#maintenance.purge(request);
+    return this.#laneScope.ensure().then(() => this.#maintenance.purge(request));
   }
 
+  /** Counts the deliveries of the store's lane scope. */
   statistics(now: Date): Promise<EventStoreStatistics> {
-    return this.#maintenance.statistics(now);
+    return this.#laneScope.ensure().then(() => this.#maintenance.statistics(now));
   }
 
   /**
