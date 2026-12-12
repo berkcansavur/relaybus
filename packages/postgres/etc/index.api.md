@@ -83,18 +83,15 @@ export class PostgresEventStore<TTransaction = PoolClient> implements EventStore
     extendLease(lease: LeaseReference, leaseExpiresAt: Date): Promise<boolean>;
     readonly isolationLevels: readonly TransactionIsolationLevel[];
     isSerializationFailure(error: unknown): boolean;
-    // (undocumented)
     listDeliveries(query: DeliveryQuery): Promise<DeliveryRecord[]>;
     purge(request: PurgeRequest): Promise<PurgeResult>;
     release(lease: LeaseReference, now: Date): Promise<boolean>;
     relinquish(leaseOwner: string): Promise<void>;
-    // (undocumented)
     requeue(deliveryIds: readonly string[], now: Date): Promise<number>;
     // (undocumented)
     reschedule(lease: LeaseReference, availableAt: Date, error: ErrorInfo, now: Date): Promise<boolean>;
     // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@relaybus/postgres" does not have an export "version040SchemaMarker"
     setup(): Promise<void>;
-    // (undocumented)
     statistics(now: Date): Promise<EventStoreStatistics>;
     transaction<T>(work: (transaction: TTransaction) => Promise<T>, options?: EventStoreTransactionOptions): Promise<T>;
     watchNewDeliveries(listener: () => void): Promise<(() => Promise<void>) | undefined>;
@@ -267,11 +264,8 @@ export function resolvePostgresNames(options?: PostgresSchemaOptions): PostgresN
 // dist/index.d.ts:344:5 - (ae-undocumented) Missing documentation for "completeMany".
 // dist/index.d.ts:345:5 - (ae-undocumented) Missing documentation for "reschedule".
 // dist/index.d.ts:346:5 - (ae-undocumented) Missing documentation for "bury".
-// dist/index.d.ts:361:5 - (ae-undocumented) Missing documentation for "listDeliveries".
-// dist/index.d.ts:362:5 - (ae-undocumented) Missing documentation for "requeue".
-// dist/index.d.ts:373:5 - (ae-undocumented) Missing documentation for "statistics".
-// dist/index.d.ts:388:5 - (ae-undocumented) Missing documentation for "name".
-// dist/index.d.ts:389:5 - (ae-undocumented) Missing documentation for "code".
+// dist/index.d.ts:392:5 - (ae-undocumented) Missing documentation for "name".
+// dist/index.d.ts:393:5 - (ae-undocumented) Missing documentation for "code".
 
 // (No @packageDocumentation comment for this package)
 

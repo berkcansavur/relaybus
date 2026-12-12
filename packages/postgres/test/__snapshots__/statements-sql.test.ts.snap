@@ -1227,46 +1227,32 @@ ORDER BY picked.due_at, picked.delivery_id",
   SELECT CASE WHEN (SELECT value FROM stale) THEN 0
     ELSE $3::int - (SELECT count(*) FROM held_candidates)::int END AS count
 ), free_lanes AS MATERIALIZED (
-  -- The oldest due delivery of each free lane whose earliest pending delivery is due: one index probe per
-  -- such lane. Lanes with nothing due, and the lanes of other scopes, are never probed.
+  -- The oldest due delivery of each free lane: one index probe per free lane, bounded by the due time,
+  -- so deliveries scheduled for later are never read. A range of lanes with nothing pending (an idle
+  -- store, or one whose only pending work belongs to another scope) is not probed at all.
   SELECT lane.lane, lane.epoch, lane.in_flight, lane.lease_owner, lane.lease_expires_at,
     oldest.available_at, oldest.id, NOT NOT EXISTS (
       SELECT 1 FROM unnest(lane.in_flight) AS flying (id)
       JOIN "public"."relaybus_deliveries" AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'
     ) AS running
-  FROM ((WITH RECURSIVE found (lane, earliest) AS (
-    (SELECT pending.lane, pending.available_at FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane >= 0 AND pending.lane <= 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1)
-    UNION ALL
-    SELECT next.lane, next.available_at FROM found
-    CROSS JOIN LATERAL (SELECT pending.lane, pending.available_at FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane > found.lane AND pending.lane <= 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1) AS next
-  ) SELECT found.lane, found.earliest FROM found)
-  UNION ALL
-  (WITH RECURSIVE found (lane, earliest) AS (
-    (SELECT pending.lane, pending.available_at FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane >= 256 AND pending.lane <= 256 + 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1)
-    UNION ALL
-    SELECT next.lane, next.available_at FROM found
-    CROSS JOIN LATERAL (SELECT pending.lane, pending.available_at FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane > found.lane AND pending.lane <= 256 + 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1) AS next
-  ) SELECT found.lane, found.earliest FROM found)) AS pending
-  JOIN "public"."relaybus_lanes" AS lane ON lane.lane = pending.lane AND pending.earliest <= $1::timestamptz
+  FROM "public"."relaybus_lanes" AS lane
   CROSS JOIN LATERAL (
     SELECT delivery.available_at, delivery.id
     FROM "public"."relaybus_deliveries" AS delivery
-    WHERE delivery.lane = pending.lane AND delivery.status = 'pending'
+    WHERE delivery.lane = lane.lane AND delivery.status = 'pending'
       AND delivery.available_at <= $1::timestamptz AND delivery.handler = ANY (ARRAY(SELECT jsonb_array_elements_text($2::jsonb)))
     ORDER BY delivery.available_at, delivery.id
     LIMIT 1
   ) AS oldest
   WHERE (SELECT count FROM wanted) > 0
     AND (lane.lease_expires_at IS NULL OR lane.lease_expires_at <= $1::timestamptz
-      OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND (lane.lane <= 255 OR lane.lane BETWEEN 256 AND 256 + 255)
+      OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND ((lane.lane <= 255 AND (SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL)
+      OR (lane.lane BETWEEN 256 AND 256 + 255
+        AND (SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 256 AND 256 + 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL))
   ORDER BY oldest.available_at, oldest.id
   LIMIT (SELECT count FROM wanted) + 16
 ), free_depth AS MATERIALIZED (
@@ -1528,39 +1514,24 @@ ORDER BY picked.due_at, picked.delivery_id",
   -- in_flight is read here, from the locked version of the lane: a settlement that committed after the
   -- statement took its snapshot has taken its delivery out of the list already and must not be charged again.
   SELECT free.lane, free.in_flight
-  FROM ((WITH RECURSIVE found (lane, earliest) AS (
-    (SELECT pending.lane, pending.available_at FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane >= 0 AND pending.lane <= 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1)
-    UNION ALL
-    SELECT next.lane, next.available_at FROM found
-    CROSS JOIN LATERAL (SELECT pending.lane, pending.available_at FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane > found.lane AND pending.lane <= 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1) AS next
-  ) SELECT found.lane, found.earliest FROM found)
-  UNION ALL
-  (WITH RECURSIVE found (lane, earliest) AS (
-    (SELECT pending.lane, pending.available_at FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane >= 256 AND pending.lane <= 256 + 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1)
-    UNION ALL
-    SELECT next.lane, next.available_at FROM found
-    CROSS JOIN LATERAL (SELECT pending.lane, pending.available_at FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane > found.lane AND pending.lane <= 256 + 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1) AS next
-  ) SELECT found.lane, found.earliest FROM found)) AS pending
-  JOIN "public"."relaybus_lanes" AS free ON free.lane = pending.lane AND pending.earliest <= $1::timestamptz
+  FROM "public"."relaybus_lanes" AS free
   CROSS JOIN LATERAL (
     SELECT delivery.available_at, delivery.id
     FROM "public"."relaybus_deliveries" AS delivery
-    WHERE delivery.lane = pending.lane AND delivery.status = 'pending'
+    WHERE delivery.lane = free.lane AND delivery.status = 'pending'
       AND delivery.available_at <= $1::timestamptz AND delivery.handler = ANY (ARRAY(SELECT jsonb_array_elements_text($2::jsonb)))
     ORDER BY delivery.available_at, delivery.id
     LIMIT 1
   ) AS oldest
   WHERE (free.lease_expires_at IS NULL OR free.lease_expires_at <= $1::timestamptz
       OR (free.lease_owner = $4::text AND free.claim_floor < $6::bigint))
-    AND (free.lane <= 255 OR free.lane BETWEEN 256 AND 256 + 255)
+    AND ((free.lane <= 255 AND (SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL)
+      OR (free.lane BETWEEN 256 AND 256 + 255
+        AND (SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 256 AND 256 + 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL))
   ORDER BY oldest.available_at, oldest.id
   LIMIT $3::int
   FOR UPDATE OF free SKIP LOCKED
@@ -2624,35 +2595,28 @@ ORDER BY picked.due_at, picked.delivery_id",
   SELECT CASE WHEN (SELECT value FROM stale) THEN 0
     ELSE $3::int - (SELECT count(*) FROM held_candidates)::int END AS count
 ), free_lanes AS MATERIALIZED (
-  -- The oldest due delivery of each free lane whose earliest pending delivery is due: one index probe per
-  -- such lane. Lanes with nothing due, and the lanes of other scopes, are never probed.
+  -- The oldest due delivery of each free lane: one index probe per free lane, bounded by the due time,
+  -- so deliveries scheduled for later are never read. A range of lanes with nothing pending (an idle
+  -- store, or one whose only pending work belongs to another scope) is not probed at all.
   SELECT lane.lane, lane.epoch, lane.in_flight, lane.lease_owner, lane.lease_expires_at,
     oldest.available_at, oldest.id, NOT NOT EXISTS (
       SELECT 1 FROM unnest(lane.in_flight) AS flying (id)
       JOIN "bus"."x_deliveries" AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'
     ) AS running
-  FROM ((WITH RECURSIVE found (lane, earliest) AS (
-    (SELECT pending.lane, pending.available_at FROM "bus"."x_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane >= 0 AND pending.lane <= 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1)
-    UNION ALL
-    SELECT next.lane, next.available_at FROM found
-    CROSS JOIN LATERAL (SELECT pending.lane, pending.available_at FROM "bus"."x_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane > found.lane AND pending.lane <= 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1) AS next
-  ) SELECT found.lane, found.earliest FROM found)) AS pending
-  JOIN "bus"."x_lanes" AS lane ON lane.lane = pending.lane AND pending.earliest <= $1::timestamptz
+  FROM "bus"."x_lanes" AS lane
   CROSS JOIN LATERAL (
     SELECT delivery.available_at, delivery.id
     FROM "bus"."x_deliveries" AS delivery
-    WHERE delivery.lane = pending.lane AND delivery.status = 'pending'
+    WHERE delivery.lane = lane.lane AND delivery.status = 'pending'
       AND delivery.available_at <= $1::timestamptz AND delivery.handler = ANY (ARRAY(SELECT jsonb_array_elements_text($2::jsonb)))
     ORDER BY delivery.available_at, delivery.id
     LIMIT 1
   ) AS oldest
   WHERE (SELECT count FROM wanted) > 0
     AND (lane.lease_expires_at IS NULL OR lane.lease_expires_at <= $1::timestamptz
-      OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND lane.lane <= 255
+      OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND (lane.lane <= 255 AND (SELECT pending.lane FROM "bus"."x_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL)
   ORDER BY oldest.available_at, oldest.id
   LIMIT (SELECT count FROM wanted) + 16
 ), free_depth AS MATERIALIZED (
@@ -2900,28 +2864,20 @@ ORDER BY picked.due_at, picked.delivery_id",
   -- in_flight is read here, from the locked version of the lane: a settlement that committed after the
   -- statement took its snapshot has taken its delivery out of the list already and must not be charged again.
   SELECT free.lane, free.in_flight
-  FROM ((WITH RECURSIVE found (lane, earliest) AS (
-    (SELECT pending.lane, pending.available_at FROM "bus"."x_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane >= 0 AND pending.lane <= 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1)
-    UNION ALL
-    SELECT next.lane, next.available_at FROM found
-    CROSS JOIN LATERAL (SELECT pending.lane, pending.available_at FROM "bus"."x_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane > found.lane AND pending.lane <= 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1) AS next
-  ) SELECT found.lane, found.earliest FROM found)) AS pending
-  JOIN "bus"."x_lanes" AS free ON free.lane = pending.lane AND pending.earliest <= $1::timestamptz
+  FROM "bus"."x_lanes" AS free
   CROSS JOIN LATERAL (
     SELECT delivery.available_at, delivery.id
     FROM "bus"."x_deliveries" AS delivery
-    WHERE delivery.lane = pending.lane AND delivery.status = 'pending'
+    WHERE delivery.lane = free.lane AND delivery.status = 'pending'
       AND delivery.available_at <= $1::timestamptz AND delivery.handler = ANY (ARRAY(SELECT jsonb_array_elements_text($2::jsonb)))
     ORDER BY delivery.available_at, delivery.id
     LIMIT 1
   ) AS oldest
   WHERE (free.lease_expires_at IS NULL OR free.lease_expires_at <= $1::timestamptz
       OR (free.lease_owner = $4::text AND free.claim_floor < $6::bigint))
-    AND free.lane <= 255
+    AND (free.lane <= 255 AND (SELECT pending.lane FROM "bus"."x_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL)
   ORDER BY oldest.available_at, oldest.id
   LIMIT $3::int
   FOR UPDATE OF free SKIP LOCKED
@@ -4027,35 +3983,28 @@ ORDER BY picked.due_at, picked.delivery_id",
   SELECT CASE WHEN (SELECT value FROM stale) THEN 0
     ELSE $3::int - (SELECT count(*) FROM held_candidates)::int END AS count
 ), free_lanes AS MATERIALIZED (
-  -- The oldest due delivery of each free lane whose earliest pending delivery is due: one index probe per
-  -- such lane. Lanes with nothing due, and the lanes of other scopes, are never probed.
+  -- The oldest due delivery of each free lane: one index probe per free lane, bounded by the due time,
+  -- so deliveries scheduled for later are never read. A range of lanes with nothing pending (an idle
+  -- store, or one whose only pending work belongs to another scope) is not probed at all.
   SELECT lane.lane, lane.epoch, lane.in_flight, lane.lease_owner, lane.lease_expires_at,
     oldest.available_at, oldest.id, NOT NOT EXISTS (
       SELECT 1 FROM unnest(lane.in_flight) AS flying (id)
       JOIN "public"."relaybus_deliveries" AS delivery ON delivery.id = flying.id AND delivery.status = 'pending'
     ) AS running
-  FROM ((WITH RECURSIVE found (lane, earliest) AS (
-    (SELECT pending.lane, pending.available_at FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane >= 0 AND pending.lane <= 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1)
-    UNION ALL
-    SELECT next.lane, next.available_at FROM found
-    CROSS JOIN LATERAL (SELECT pending.lane, pending.available_at FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane > found.lane AND pending.lane <= 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1) AS next
-  ) SELECT found.lane, found.earliest FROM found)) AS pending
-  JOIN "public"."relaybus_lanes" AS lane ON lane.lane = pending.lane AND pending.earliest <= $1::timestamptz
+  FROM "public"."relaybus_lanes" AS lane
   CROSS JOIN LATERAL (
     SELECT delivery.available_at, delivery.id
     FROM "public"."relaybus_deliveries" AS delivery
-    WHERE delivery.lane = pending.lane AND delivery.status = 'pending'
+    WHERE delivery.lane = lane.lane AND delivery.status = 'pending'
       AND delivery.available_at <= $1::timestamptz AND delivery.handler = ANY (ARRAY(SELECT jsonb_array_elements_text($2::jsonb)))
     ORDER BY delivery.available_at, delivery.id
     LIMIT 1
   ) AS oldest
   WHERE (SELECT count FROM wanted) > 0
     AND (lane.lease_expires_at IS NULL OR lane.lease_expires_at <= $1::timestamptz
-      OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND lane.lane <= 255
+      OR (lane.lease_owner = $4::text AND lane.claim_floor < $6::bigint)) AND (lane.lane <= 255 AND (SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL)
   ORDER BY oldest.available_at, oldest.id
   LIMIT (SELECT count FROM wanted) + 16
 ), free_depth AS MATERIALIZED (
@@ -4303,28 +4252,20 @@ ORDER BY picked.due_at, picked.delivery_id",
   -- in_flight is read here, from the locked version of the lane: a settlement that committed after the
   -- statement took its snapshot has taken its delivery out of the list already and must not be charged again.
   SELECT free.lane, free.in_flight
-  FROM ((WITH RECURSIVE found (lane, earliest) AS (
-    (SELECT pending.lane, pending.available_at FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane >= 0 AND pending.lane <= 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1)
-    UNION ALL
-    SELECT next.lane, next.available_at FROM found
-    CROSS JOIN LATERAL (SELECT pending.lane, pending.available_at FROM "public"."relaybus_deliveries" AS pending
-      WHERE pending.status = 'pending' AND pending.lane > found.lane AND pending.lane <= 255
-      ORDER BY pending.lane, pending.available_at LIMIT 1) AS next
-  ) SELECT found.lane, found.earliest FROM found)) AS pending
-  JOIN "public"."relaybus_lanes" AS free ON free.lane = pending.lane AND pending.earliest <= $1::timestamptz
+  FROM "public"."relaybus_lanes" AS free
   CROSS JOIN LATERAL (
     SELECT delivery.available_at, delivery.id
     FROM "public"."relaybus_deliveries" AS delivery
-    WHERE delivery.lane = pending.lane AND delivery.status = 'pending'
+    WHERE delivery.lane = free.lane AND delivery.status = 'pending'
       AND delivery.available_at <= $1::timestamptz AND delivery.handler = ANY (ARRAY(SELECT jsonb_array_elements_text($2::jsonb)))
     ORDER BY delivery.available_at, delivery.id
     LIMIT 1
   ) AS oldest
   WHERE (free.lease_expires_at IS NULL OR free.lease_expires_at <= $1::timestamptz
       OR (free.lease_owner = $4::text AND free.claim_floor < $6::bigint))
-    AND free.lane <= 255
+    AND (free.lane <= 255 AND (SELECT pending.lane FROM "public"."relaybus_deliveries" AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN 0 AND 255
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL)
   ORDER BY oldest.available_at, oldest.id
   LIMIT $3::int
   FOR UPDATE OF free SKIP LOCKED

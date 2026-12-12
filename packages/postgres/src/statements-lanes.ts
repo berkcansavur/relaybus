@@ -1,5 +1,5 @@
 import type { PostgresNames } from './names.js';
-import { laneInScope, pendingLanes } from './sql-fragments.js';
+import { laneInScope, laneInScopeWithPending } from './sql-fragments.js';
 import { CandidateStatements } from './statements-candidates.js';
 import {
   CLAIM_SCAN_WINDOW,
@@ -137,22 +137,22 @@ export class LaneStatements {
     const deliveries = this.#names.deliveries;
     const lanes = this.#names.lanes;
     return `), free_lanes AS MATERIALIZED (
-  -- The oldest due delivery of each free lane whose earliest pending delivery is due: one index probe per
-  -- such lane. Lanes with nothing due, and the lanes of other scopes, are never probed.
+  -- The oldest due delivery of each free lane: one index probe per free lane, bounded by the due time,
+  -- so deliveries scheduled for later are never read. A range of lanes with nothing pending (an idle
+  -- store, or one whose only pending work belongs to another scope) is not probed at all.
   SELECT lane.lane, lane.epoch, lane.in_flight, lane.lease_owner, lane.lease_expires_at,
     oldest.available_at, oldest.id, NOT ${noRunningDelivery(this.#names, 'lane')} AS running
-  FROM (${pendingLanes(this.#names)}) AS pending
-  JOIN ${lanes} AS lane ON lane.lane = pending.lane AND pending.earliest <= $1::timestamptz
+  FROM ${lanes} AS lane
   CROSS JOIN LATERAL (
     SELECT delivery.available_at, delivery.id
     FROM ${deliveries} AS delivery
-    WHERE delivery.lane = pending.lane AND delivery.status = 'pending'
+    WHERE delivery.lane = lane.lane AND delivery.status = 'pending'
       AND delivery.available_at <= $1::timestamptz AND ${HANDLER_PREDICATE}
     ORDER BY delivery.available_at, delivery.id
     LIMIT 1
   ) AS oldest
   WHERE (SELECT count FROM wanted) > 0
-    AND ${freeLane('lane')} AND ${laneInScope(this.#names, 'lane')}
+    AND ${freeLane('lane')} AND ${laneInScopeWithPending(this.#names, 'lane')}
   ORDER BY oldest.available_at, oldest.id
   LIMIT (SELECT count FROM wanted) + ${FREE_LANE_SURPLUS}
 `;
@@ -337,19 +337,18 @@ ORDER BY picked.due_at, picked.delivery_id`;
   -- in_flight is read here, from the locked version of the lane: a settlement that committed after the
   -- statement took its snapshot has taken its delivery out of the list already and must not be charged again.
   SELECT free.lane, free.in_flight
-  FROM (${pendingLanes(this.#names)}) AS pending
-  JOIN ${lanes} AS free ON free.lane = pending.lane AND pending.earliest <= $1::timestamptz
+  FROM ${lanes} AS free
   CROSS JOIN LATERAL (
     SELECT delivery.available_at, delivery.id
     FROM ${deliveries} AS delivery
-    WHERE delivery.lane = pending.lane AND delivery.status = 'pending'
+    WHERE delivery.lane = free.lane AND delivery.status = 'pending'
       AND delivery.available_at <= $1::timestamptz AND ${HANDLER_PREDICATE}
     ORDER BY delivery.available_at, delivery.id
     LIMIT 1
   ) AS oldest
   WHERE (free.lease_expires_at IS NULL OR free.lease_expires_at <= $1::timestamptz
       OR (free.lease_owner = $4::text AND free.claim_floor < $6::bigint))
-    AND ${laneInScope(this.#names, 'free')}
+    AND ${laneInScopeWithPending(this.#names, 'free')}
   ORDER BY oldest.available_at, oldest.id
   LIMIT $3::int
   FOR UPDATE OF free SKIP LOCKED

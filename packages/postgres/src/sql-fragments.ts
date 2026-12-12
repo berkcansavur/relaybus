@@ -67,35 +67,23 @@ export function ownLane(names: PostgresNames, alias: string): string {
 }
 
 /**
- * The lanes of the store's scope that have a pending delivery, with the earliest `available_at` of each,
- * as a subquery yielding `lane` and `earliest`: the default lanes, and for a scope other than the default
- * its block too. A loose index scan per range seeks the first pending delivery of the next lane, one index
- * descent per lane that has one, so a claim never probes a lane with nothing pending (whatever other scopes
- * or dead letters the tables hold), nor one whose deliveries are all due later.
+ * Whether the store claims from lane `alias.lane` (see {@link laneInScope}) and that lane's range holds a
+ * pending delivery: the default lanes, and for a scope other than the default its block too. Each range
+ * is checked once per statement by one seek of the pending index, so an idle claim probes no lane of a
+ * range with nothing pending, whatever other scopes or dead letters the tables hold.
  */
-export function pendingLanes(names: PostgresNames): string {
+export function laneInScopeWithPending(names: PostgresNames, alias: string): string {
   const start = laneBlockStart(names);
-  const ranges: Array<[string, string]> =
-    names.laneScope === undefined
-      ? [['0', String(LANE_COUNT - 1)]]
-      : [
-          ['0', String(LANE_COUNT - 1)],
-          [start, `${start} + ${LANE_COUNT - 1}`],
-        ];
-  const firstOfNextLane = (after: string, last: string): string =>
-    `SELECT pending.lane, pending.available_at FROM ${names.deliveries} AS pending
-      WHERE pending.status = 'pending' AND pending.lane ${after} AND pending.lane <= ${last}
-      ORDER BY pending.lane, pending.available_at LIMIT 1`;
-  return ranges
-    .map(
-      ([first, last]) => `(WITH RECURSIVE found (lane, earliest) AS (
-    (${firstOfNextLane(`>= ${first}`, last)})
-    UNION ALL
-    SELECT next.lane, next.available_at FROM found
-    CROSS JOIN LATERAL (${firstOfNextLane('> found.lane', last)}) AS next
-  ) SELECT found.lane, found.earliest FROM found)`,
-    )
-    .join('\n  UNION ALL\n  ');
+  const hasPending = (first: string, last: string): string =>
+    `(SELECT pending.lane FROM ${names.deliveries} AS pending
+      WHERE pending.status = 'pending' AND pending.lane BETWEEN ${first} AND ${last}
+      ORDER BY pending.lane LIMIT 1) IS NOT NULL`;
+  const defaults = `${alias}.lane <= ${LANE_COUNT - 1} AND ${hasPending('0', String(LANE_COUNT - 1))}`;
+  return names.laneScope === undefined
+    ? `(${defaults})`
+    : `((${defaults})
+      OR (${alias}.lane BETWEEN ${start} AND ${start} + ${LANE_COUNT - 1}
+        AND ${hasPending(start, `${start} + ${LANE_COUNT - 1}`)}))`;
 }
 
 /**

@@ -324,22 +324,6 @@ describe('claim with nothing pending', () => {
     expect(await claim(other, ['other-h'], 'worker-2')).toHaveLength(1);
   });
 
-  it('probes only the lanes that have pending deliveries when they are all due later', async () => {
-    const { store, schema, scans } = await createScanCountingStore();
-    await append(store, [
-      { event: createEnvelope({ key: 'a' }), handlers: ['h'] },
-      { event: createEnvelope({ key: 'b' }), handlers: ['h'] },
-    ]);
-    await database.pool.query(
-      `UPDATE "${schema}".relaybus_deliveries SET available_at = now() + interval '1 day'`,
-    );
-
-    expect(await claim(store, ['h'], 'worker-1')).toEqual([]);
-    // Two lanes hold retries due later: a seek per lane found and one past them, not a probe per lane (over 256).
-    expect(scans).toHaveLength(1);
-    expect(scans[0]!.seq + scans[0]!.idx).toBeLessThan(32);
-  });
-
   it('does not scan past retained dead letters to find the pending deliveries behind them', async () => {
     const { store, schema, scans } = await createScanCountingStore();
     await append(store, [{ event: createEnvelope({ key: 'k' }), handlers: ['h'] }]);
