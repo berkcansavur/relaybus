@@ -75,8 +75,8 @@
   "devDependencies": {
     "@relaybus/core": "workspace:*",
     "@relaybus/testing": "workspace:*",
-    "mongodb": "7.7.0",
-    "@testcontainers/mongodb": "12.2.1",
-    "testcontainers": "12.2.1"
+    "mongodb": "7.10.1",
+    "@testcontainers/mongodb": "12.2.3",
+    "testcontainers": "12.2.3"
   }
 }
