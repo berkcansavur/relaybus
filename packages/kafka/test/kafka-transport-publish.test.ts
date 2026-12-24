@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigurationError } from '@relaybus/core';
+import { ConfigurationError, NonRetryableError } from '@relaybus/core';
 import {
+  EventTooLargeError,
   KafkaTransport,
   PublishTimeoutError,
   UnencodableEventError,
@@ -43,6 +44,51 @@ describe('options', () => {
 });
 
 describe('publish', () => {
+  it.each([10, 18])('refuses for good an event Kafka finds too large (code %s)', async (code) => {
+    const { transport, producer } = setup();
+    producer.sendError = Object.assign(new Error('message too large'), { code });
+    const failure = await transport
+      .publish(createEnvelope(), 'orders')
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(EventTooLargeError);
+    expect(failure).toBeInstanceOf(NonRetryableError);
+  });
+
+  describe('on a client that batches concurrent sends', () => {
+    const tooLarge = () => Object.assign(new Error('batch too large'), { code: 10 });
+    const outcomesOf = (publishes: Promise<void>[]) =>
+      Promise.all(publishes.map((publish) => publish.catch((error: unknown) => error)));
+
+    it('leaves events refused together to the retries, and refuses one sent alone for good', async () => {
+      const { transport, producer } = setup({ client: 'confluent' });
+      producer.send = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        throw tooLarge();
+      };
+      const publish = (topic: string) => transport.publish(createEnvelope(), topic);
+      for (const failure of await outcomesOf([publish('orders'), publish('orders')])) {
+        expect(failure).not.toBeInstanceOf(NonRetryableError);
+      }
+      for (const failure of await outcomesOf([publish('orders'), publish('payments')])) {
+        expect(failure).toBeInstanceOf(EventTooLargeError);
+      }
+    });
+
+    it('never refuses for good on a producer the application may use too', async () => {
+      const producer = { send: () => Promise.reject(tooLarge()) };
+      const transport = new KafkaTransport({ producer, client: 'confluent' });
+      const [failure] = await outcomesOf([transport.publish(createEnvelope(), 'orders')]);
+      expect(failure).toMatchObject({ code: 10 });
+      expect(failure).not.toBeInstanceOf(NonRetryableError);
+    });
+  });
+
+  it('leaves every other send failure to the retries', async () => {
+    const { transport, producer } = setup();
+    producer.sendError = Object.assign(new Error('not leader'), { code: 6 });
+    await expect(transport.publish(createEnvelope(), 'orders')).rejects.toBe(producer.sendError);
+  });
+
   it('connects lazily with an idempotent producer and sends one acked CloudEvents record', async () => {
     const { transport, producer, kafka } = setup({
       maxInFlightRequests: 5,

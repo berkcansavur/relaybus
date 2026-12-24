@@ -232,6 +232,7 @@ exports[`public API > @relaybus/kafka keeps its exported surface 1`] = `
   "DecodableMessage: type",
   "DecodedEvent: type",
   "EncodedMessage: type",
+  "EventTooLargeError: value+type",
   "GroupJoinTimeoutError: value+type",
   "HandlerFailedError: value+type",
   "InvalidKafkaMessage: type",
