@@ -415,8 +415,10 @@ tool, run it as one transaction with the workers stopped. Running 0.1.0 and the 
   serializes byte for byte as it was published, key order included. (Before 0.4.1 they were `jsonb`, which re-orders
   object keys; `setup()` converts the columns, and rows stored before the upgrade keep the order `jsonb` gave them. See
   [Upgrading](https://berkcansavur.github.io/relaybus/upgrading).) A string containing `\u0000` (NUL) or a lone UTF-16
-  surrogate is rejected by PostgreSQL and fails the publish with a database error; strip or encode such text before
-  publishing.
+  surrogate cannot be stored: `publish` and `receive` throw `EventValidationError`, which is never retried (a transport
+  dead-letters such a message). Strip or encode the text before publishing. The
+  error comes before any SQL, so it does not abort the transaction: a transaction that catches it commits without the
+  event. In a recorded handler error such text becomes U+FFFD.
 - **Sequence gaps.** Republishing an existing event id consumes a sequence number. Gaps are normal; only order matters.
 - **Vacuum.** Completing a delivery deletes its row, which leaves a dead tuple until autovacuum runs. The tables are
   created with `autovacuum_vacuum_scale_factor = 0.02`; for sustained throughput above a few thousand deliveries per
@@ -471,8 +473,7 @@ tool, run it as one transaction with the workers stopped. Running 0.1.0 and the 
   `createPostgresSchemaSql()`.
 - `permission denied for schema`: the role needs `CREATE` on the schema for `setup()`; with `setupStore: false` it needs
   only DML rights.
-- `invalid input syntax for type json` / `unsupported Unicode escape sequence`: the payload holds a NUL character or a
-  lone UTF-16 surrogate, which PostgreSQL rejects.
+- `EventValidationError` (`contains a NUL character or a lone UTF-16 surrogate`): PostgreSQL cannot store the text.
 - Foreign key error on append: the only known cause is republishing an event id in the same instant its last delivery
   is purged. The publishing transaction rolls back and can simply be retried.
 - A key looks stuck: a pending or processing head blocks it. Inspect `listDeliveries({ status: 'processing' })` and

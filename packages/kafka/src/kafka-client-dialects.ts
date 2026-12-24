@@ -25,6 +25,8 @@ export interface MembershipListeners {
  * accept and how the client reports group membership.
  */
 export interface KafkaClientDialect {
+  /** Whether the client may put records of concurrent `send` calls into one batch. */
+  readonly batchesSends: boolean;
   producerConfig(settings: KafkaSettings): KafkaProducerConfig;
   consumerConfig(settings: KafkaSettings, membership: MembershipListeners): KafkaConsumerConfig;
   subscription(
@@ -40,6 +42,7 @@ export interface KafkaClientDialect {
 
 /** kafkajs: settings at the top level, membership through instrumentation events. */
 const KAFKAJS_DIALECT: KafkaClientDialect = {
+  batchesSends: false,
   producerConfig: ({ producerConfig, maxInFlightRequests }) => ({
     ...producerConfig,
     idempotent: true,
@@ -90,6 +93,7 @@ type WithKafkaJsBlock = { readonly kafkaJS?: object; readonly rebalance_cb?: unk
  * `kafkaJS` block, so the user's librdkafka properties cannot override them either.
  */
 const CONFLUENT_DIALECT: KafkaClientDialect = {
+  batchesSends: true,
   producerConfig: ({ producerConfig, maxInFlightRequests }) => {
     const user = producerConfig as WithKafkaJsBlock;
     return {

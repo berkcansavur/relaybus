@@ -125,7 +125,9 @@ export function computeRetryDelay(
   failedAttempts: number,
   random: () => number = Math.random,
 ): number {
-  const exponential = policy.initialDelayMs * policy.factor ** (failedAttempts - 1);
+  // After about a thousand attempts the factor overflows to Infinity, and 0 * Infinity is NaN.
+  const exponential =
+    policy.initialDelayMs === 0 ? 0 : policy.initialDelayMs * policy.factor ** (failedAttempts - 1);
   const capped = Math.min(policy.maxDelayMs, exponential);
   switch (policy.jitter) {
     case 'full':

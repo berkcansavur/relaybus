@@ -386,6 +386,15 @@ into a `kafkaJS` block (drop `createPartitioner`). The wire format is unchanged.
   mode with `content-type: application/json`. Inspect `<topic>.dead` and its `relaybus-invalid-reason`.
 - `Consumer crashed ... restart=false` followed by `Consumer restarted`: the client gave up and the
   transport recovered it (kafkajs only). Repeated `Restart failed` logs mean the broker or credentials are the problem.
+- `EventTooLargeError`: the event exceeds the topic's `max.message.bytes` or the producer's limit. It is dead-lettered,
+  so later events of its key go on; raise the limit and requeue it, or publish a smaller payload. With `client: 'confluent'` a refused event that may have
+  shared a batch is retried instead, and so is every one sent through an injected `producer`.
+- `Message size too large` retried again and again with `client: 'confluent'`: on a topic that is never quiet, an event
+  that is too large may never be refused alone, so it stays pending and holds back its key while the traffic lasts. Small
+  events over a low topic limit are refused as a batch too. Keep the topic's `max.message.bytes` above what the client
+  batches, or set `producerConfig: { 'batch.num.messages': 1 }` to send every event by itself, at the cost of throughput.
+- The `<topic>.dead` topic needs a `max.message.bytes` at least as high as its source topic: a record that does not fit
+  there blocks its partition.
 - `PublishTimeoutError`: no broker ack within `publishTimeout`; the outbox retries.
 - Events appear twice in logs but handlers run once: expected, the inbox deduplicates on the id.
 

@@ -77,6 +77,16 @@ export interface EncodedMessage {
 // @public
 export function encodeEnvelope(envelope: EventEnvelope): EncodedMessage;
 
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@relaybus/kafka" does not have an export "NonRetryableError"
+//
+// @public
+export class EventTooLargeError extends NonRetryableError {
+    // (undocumented)
+    readonly code: string;
+    // (undocumented)
+    name: string;
+}
+
 export { fromHeader }
 
 export { fromPayloadField }
@@ -470,96 +480,98 @@ export class UnencodableEventError extends NonRetryableError {
 // dist/index.d.ts:8:5 - (ae-undocumented) Missing documentation for "code".
 // dist/index.d.ts:17:5 - (ae-undocumented) Missing documentation for "name".
 // dist/index.d.ts:18:5 - (ae-undocumented) Missing documentation for "code".
-// dist/index.d.ts:22:5 - (ae-undocumented) Missing documentation for "name".
-// dist/index.d.ts:23:5 - (ae-undocumented) Missing documentation for "code".
-// dist/index.d.ts:27:5 - (ae-undocumented) Missing documentation for "name".
-// dist/index.d.ts:28:5 - (ae-undocumented) Missing documentation for "code".
-// dist/index.d.ts:32:5 - (ae-undocumented) Missing documentation for "name".
-// dist/index.d.ts:33:5 - (ae-undocumented) Missing documentation for "code".
-// dist/index.d.ts:37:5 - (ae-undocumented) Missing documentation for "name".
-// dist/index.d.ts:38:5 - (ae-undocumented) Missing documentation for "code".
-// dist/index.d.ts:58:5 - (ae-undocumented) Missing documentation for "key".
-// dist/index.d.ts:59:5 - (ae-undocumented) Missing documentation for "value".
-// dist/index.d.ts:60:5 - (ae-undocumented) Missing documentation for "headers".
-// dist/index.d.ts:64:5 - (ae-undocumented) Missing documentation for "topic".
-// dist/index.d.ts:65:5 - (ae-undocumented) Missing documentation for "messages".
-// dist/index.d.ts:74:5 - (ae-undocumented) Missing documentation for "idempotent".
-// dist/index.d.ts:75:5 - (ae-undocumented) Missing documentation for "maxInFlightRequests".
-// dist/index.d.ts:76:5 - (ae-undocumented) Missing documentation for "acks".
-// dist/index.d.ts:84:5 - (ae-undocumented) Missing documentation for "idempotent".
-// dist/index.d.ts:85:5 - (ae-undocumented) Missing documentation for "maxInFlightRequests".
-// dist/index.d.ts:86:5 - (ae-undocumented) Missing documentation for "kafkaJS".
-// dist/index.d.ts:87:5 - (ae-undocumented) Missing documentation for ""enable.idempotence"".
-// dist/index.d.ts:88:5 - (ae-undocumented) Missing documentation for ""max.in.flight"".
-// dist/index.d.ts:89:5 - (ae-undocumented) Missing documentation for "acks".
-// dist/index.d.ts:93:5 - (ae-undocumented) Missing documentation for "groupId".
-// dist/index.d.ts:94:5 - (ae-undocumented) Missing documentation for "fromBeginning".
-// dist/index.d.ts:98:5 - (ae-undocumented) Missing documentation for "topic".
-// dist/index.d.ts:99:5 - (ae-undocumented) Missing documentation for "partition".
-// dist/index.d.ts:108:5 - (ae-undocumented) Missing documentation for "groupId".
-// dist/index.d.ts:109:5 - (ae-undocumented) Missing documentation for "kafkaJS".
-// dist/index.d.ts:110:5 - (ae-undocumented) Missing documentation for ""group.id"".
-// dist/index.d.ts:111:5 - (ae-undocumented) Missing documentation for ""auto.offset.reset"".
-// dist/index.d.ts:112:5 - (ae-undocumented) Missing documentation for "rebalance_cb".
-// dist/index.d.ts:118:5 - (ae-undocumented) Missing documentation for "connect".
-// dist/index.d.ts:119:5 - (ae-undocumented) Missing documentation for "send".
-// dist/index.d.ts:120:5 - (ae-undocumented) Missing documentation for "disconnect".
-// dist/index.d.ts:124:5 - (ae-undocumented) Missing documentation for "key".
-// dist/index.d.ts:125:5 - (ae-undocumented) Missing documentation for "value".
-// dist/index.d.ts:126:5 - (ae-undocumented) Missing documentation for "headers".
-// dist/index.d.ts:127:5 - (ae-undocumented) Missing documentation for "offset".
-// dist/index.d.ts:133:5 - (ae-undocumented) Missing documentation for "topic".
-// dist/index.d.ts:134:5 - (ae-undocumented) Missing documentation for "partition".
-// dist/index.d.ts:135:5 - (ae-undocumented) Missing documentation for "message".
-// dist/index.d.ts:136:5 - (ae-undocumented) Missing documentation for "heartbeat".
-// dist/index.d.ts:140:5 - (ae-undocumented) Missing documentation for "eachMessage".
-// dist/index.d.ts:148:5 - (ae-undocumented) Missing documentation for "GROUP_JOIN".
-// dist/index.d.ts:149:5 - (ae-undocumented) Missing documentation for "CRASH".
-// dist/index.d.ts:150:5 - (ae-undocumented) Missing documentation for "REBALANCING".
-// dist/index.d.ts:151:5 - (ae-undocumented) Missing documentation for "STOP".
-// dist/index.d.ts:152:5 - (ae-undocumented) Missing documentation for "DISCONNECT".
-// dist/index.d.ts:156:5 - (ae-undocumented) Missing documentation for "payload".
-// dist/index.d.ts:160:5 - (ae-undocumented) Missing documentation for "events".
-// dist/index.d.ts:161:5 - (ae-undocumented) Missing documentation for "on".
-// dist/index.d.ts:162:5 - (ae-undocumented) Missing documentation for "connect".
-// dist/index.d.ts:168:5 - (ae-undocumented) Missing documentation for "run".
-// dist/index.d.ts:169:5 - (ae-undocumented) Missing documentation for "disconnect".
-// dist/index.d.ts:173:5 - (ae-undocumented) Missing documentation for "producer".
-// dist/index.d.ts:174:5 - (ae-undocumented) Missing documentation for "consumer".
-// dist/index.d.ts:179:5 - (ae-undocumented) Missing documentation for "key".
-// dist/index.d.ts:180:5 - (ae-undocumented) Missing documentation for "value".
-// dist/index.d.ts:181:5 - (ae-undocumented) Missing documentation for "headers".
-// dist/index.d.ts:185:5 - (ae-undocumented) Missing documentation for "key".
-// dist/index.d.ts:186:5 - (ae-undocumented) Missing documentation for "value".
-// dist/index.d.ts:187:5 - (ae-undocumented) Missing documentation for "headers".
-// dist/index.d.ts:213:5 - (ae-undocumented) Missing documentation for "topic".
-// dist/index.d.ts:214:5 - (ae-undocumented) Missing documentation for "partition".
-// dist/index.d.ts:215:5 - (ae-undocumented) Missing documentation for "offset".
-// dist/index.d.ts:225:5 - (ae-undocumented) Missing documentation for "id".
-// dist/index.d.ts:226:5 - (ae-undocumented) Missing documentation for "type".
-// dist/index.d.ts:227:5 - (ae-undocumented) Missing documentation for "payload".
-// dist/index.d.ts:228:5 - (ae-undocumented) Missing documentation for "source".
-// dist/index.d.ts:229:5 - (ae-undocumented) Missing documentation for "key".
-// dist/index.d.ts:230:5 - (ae-undocumented) Missing documentation for "headers".
-// dist/index.d.ts:231:5 - (ae-undocumented) Missing documentation for "correlationId".
-// dist/index.d.ts:232:5 - (ae-undocumented) Missing documentation for "causationId".
-// dist/index.d.ts:233:5 - (ae-undocumented) Missing documentation for "occurredAt".
-// dist/index.d.ts:249:5 - (ae-undocumented) Missing documentation for "topic".
-// dist/index.d.ts:250:5 - (ae-undocumented) Missing documentation for "partition".
-// dist/index.d.ts:251:5 - (ae-undocumented) Missing documentation for "offset".
-// dist/index.d.ts:345:5 - (ae-undocumented) Missing documentation for "encode".
-// dist/index.d.ts:346:5 - (ae-undocumented) Missing documentation for "decode".
-// dist/index.d.ts:418:5 - (ae-undocumented) Missing documentation for "topic".
-// dist/index.d.ts:419:5 - (ae-undocumented) Missing documentation for "partition".
-// dist/index.d.ts:420:5 - (ae-undocumented) Missing documentation for "offset".
-// dist/index.d.ts:423:5 - (ae-undocumented) Missing documentation for "key".
-// dist/index.d.ts:424:5 - (ae-undocumented) Missing documentation for "value".
-// dist/index.d.ts:468:1 - (ae-undocumented) Missing documentation for "KafkaTransportOptions".
-// dist/index.d.ts:513:5 - (ae-undocumented) Missing documentation for "processing".
-// dist/index.d.ts:518:5 - (ae-undocumented) Missing documentation for "restart".
-// dist/index.d.ts:569:5 - (ae-undocumented) Missing documentation for "name".
-// dist/index.d.ts:570:5 - (ae-undocumented) Missing documentation for "system".
-// dist/index.d.ts:596:5 - (ae-undocumented) Missing documentation for "publish".
+// dist/index.d.ts:26:5 - (ae-undocumented) Missing documentation for "name".
+// dist/index.d.ts:27:5 - (ae-undocumented) Missing documentation for "code".
+// dist/index.d.ts:31:5 - (ae-undocumented) Missing documentation for "name".
+// dist/index.d.ts:32:5 - (ae-undocumented) Missing documentation for "code".
+// dist/index.d.ts:36:5 - (ae-undocumented) Missing documentation for "name".
+// dist/index.d.ts:37:5 - (ae-undocumented) Missing documentation for "code".
+// dist/index.d.ts:41:5 - (ae-undocumented) Missing documentation for "name".
+// dist/index.d.ts:42:5 - (ae-undocumented) Missing documentation for "code".
+// dist/index.d.ts:46:5 - (ae-undocumented) Missing documentation for "name".
+// dist/index.d.ts:47:5 - (ae-undocumented) Missing documentation for "code".
+// dist/index.d.ts:67:5 - (ae-undocumented) Missing documentation for "key".
+// dist/index.d.ts:68:5 - (ae-undocumented) Missing documentation for "value".
+// dist/index.d.ts:69:5 - (ae-undocumented) Missing documentation for "headers".
+// dist/index.d.ts:73:5 - (ae-undocumented) Missing documentation for "topic".
+// dist/index.d.ts:74:5 - (ae-undocumented) Missing documentation for "messages".
+// dist/index.d.ts:83:5 - (ae-undocumented) Missing documentation for "idempotent".
+// dist/index.d.ts:84:5 - (ae-undocumented) Missing documentation for "maxInFlightRequests".
+// dist/index.d.ts:85:5 - (ae-undocumented) Missing documentation for "acks".
+// dist/index.d.ts:93:5 - (ae-undocumented) Missing documentation for "idempotent".
+// dist/index.d.ts:94:5 - (ae-undocumented) Missing documentation for "maxInFlightRequests".
+// dist/index.d.ts:95:5 - (ae-undocumented) Missing documentation for "kafkaJS".
+// dist/index.d.ts:96:5 - (ae-undocumented) Missing documentation for ""enable.idempotence"".
+// dist/index.d.ts:97:5 - (ae-undocumented) Missing documentation for ""max.in.flight"".
+// dist/index.d.ts:98:5 - (ae-undocumented) Missing documentation for "acks".
+// dist/index.d.ts:102:5 - (ae-undocumented) Missing documentation for "groupId".
+// dist/index.d.ts:103:5 - (ae-undocumented) Missing documentation for "fromBeginning".
+// dist/index.d.ts:107:5 - (ae-undocumented) Missing documentation for "topic".
+// dist/index.d.ts:108:5 - (ae-undocumented) Missing documentation for "partition".
+// dist/index.d.ts:117:5 - (ae-undocumented) Missing documentation for "groupId".
+// dist/index.d.ts:118:5 - (ae-undocumented) Missing documentation for "kafkaJS".
+// dist/index.d.ts:119:5 - (ae-undocumented) Missing documentation for ""group.id"".
+// dist/index.d.ts:120:5 - (ae-undocumented) Missing documentation for ""auto.offset.reset"".
+// dist/index.d.ts:121:5 - (ae-undocumented) Missing documentation for "rebalance_cb".
+// dist/index.d.ts:127:5 - (ae-undocumented) Missing documentation for "connect".
+// dist/index.d.ts:128:5 - (ae-undocumented) Missing documentation for "send".
+// dist/index.d.ts:129:5 - (ae-undocumented) Missing documentation for "disconnect".
+// dist/index.d.ts:133:5 - (ae-undocumented) Missing documentation for "key".
+// dist/index.d.ts:134:5 - (ae-undocumented) Missing documentation for "value".
+// dist/index.d.ts:135:5 - (ae-undocumented) Missing documentation for "headers".
+// dist/index.d.ts:136:5 - (ae-undocumented) Missing documentation for "offset".
+// dist/index.d.ts:142:5 - (ae-undocumented) Missing documentation for "topic".
+// dist/index.d.ts:143:5 - (ae-undocumented) Missing documentation for "partition".
+// dist/index.d.ts:144:5 - (ae-undocumented) Missing documentation for "message".
+// dist/index.d.ts:145:5 - (ae-undocumented) Missing documentation for "heartbeat".
+// dist/index.d.ts:149:5 - (ae-undocumented) Missing documentation for "eachMessage".
+// dist/index.d.ts:157:5 - (ae-undocumented) Missing documentation for "GROUP_JOIN".
+// dist/index.d.ts:158:5 - (ae-undocumented) Missing documentation for "CRASH".
+// dist/index.d.ts:159:5 - (ae-undocumented) Missing documentation for "REBALANCING".
+// dist/index.d.ts:160:5 - (ae-undocumented) Missing documentation for "STOP".
+// dist/index.d.ts:161:5 - (ae-undocumented) Missing documentation for "DISCONNECT".
+// dist/index.d.ts:165:5 - (ae-undocumented) Missing documentation for "payload".
+// dist/index.d.ts:169:5 - (ae-undocumented) Missing documentation for "events".
+// dist/index.d.ts:170:5 - (ae-undocumented) Missing documentation for "on".
+// dist/index.d.ts:171:5 - (ae-undocumented) Missing documentation for "connect".
+// dist/index.d.ts:177:5 - (ae-undocumented) Missing documentation for "run".
+// dist/index.d.ts:178:5 - (ae-undocumented) Missing documentation for "disconnect".
+// dist/index.d.ts:182:5 - (ae-undocumented) Missing documentation for "producer".
+// dist/index.d.ts:183:5 - (ae-undocumented) Missing documentation for "consumer".
+// dist/index.d.ts:188:5 - (ae-undocumented) Missing documentation for "key".
+// dist/index.d.ts:189:5 - (ae-undocumented) Missing documentation for "value".
+// dist/index.d.ts:190:5 - (ae-undocumented) Missing documentation for "headers".
+// dist/index.d.ts:194:5 - (ae-undocumented) Missing documentation for "key".
+// dist/index.d.ts:195:5 - (ae-undocumented) Missing documentation for "value".
+// dist/index.d.ts:196:5 - (ae-undocumented) Missing documentation for "headers".
+// dist/index.d.ts:222:5 - (ae-undocumented) Missing documentation for "topic".
+// dist/index.d.ts:223:5 - (ae-undocumented) Missing documentation for "partition".
+// dist/index.d.ts:224:5 - (ae-undocumented) Missing documentation for "offset".
+// dist/index.d.ts:234:5 - (ae-undocumented) Missing documentation for "id".
+// dist/index.d.ts:235:5 - (ae-undocumented) Missing documentation for "type".
+// dist/index.d.ts:236:5 - (ae-undocumented) Missing documentation for "payload".
+// dist/index.d.ts:237:5 - (ae-undocumented) Missing documentation for "source".
+// dist/index.d.ts:238:5 - (ae-undocumented) Missing documentation for "key".
+// dist/index.d.ts:239:5 - (ae-undocumented) Missing documentation for "headers".
+// dist/index.d.ts:240:5 - (ae-undocumented) Missing documentation for "correlationId".
+// dist/index.d.ts:241:5 - (ae-undocumented) Missing documentation for "causationId".
+// dist/index.d.ts:242:5 - (ae-undocumented) Missing documentation for "occurredAt".
+// dist/index.d.ts:258:5 - (ae-undocumented) Missing documentation for "topic".
+// dist/index.d.ts:259:5 - (ae-undocumented) Missing documentation for "partition".
+// dist/index.d.ts:260:5 - (ae-undocumented) Missing documentation for "offset".
+// dist/index.d.ts:354:5 - (ae-undocumented) Missing documentation for "encode".
+// dist/index.d.ts:355:5 - (ae-undocumented) Missing documentation for "decode".
+// dist/index.d.ts:427:5 - (ae-undocumented) Missing documentation for "topic".
+// dist/index.d.ts:428:5 - (ae-undocumented) Missing documentation for "partition".
+// dist/index.d.ts:429:5 - (ae-undocumented) Missing documentation for "offset".
+// dist/index.d.ts:432:5 - (ae-undocumented) Missing documentation for "key".
+// dist/index.d.ts:433:5 - (ae-undocumented) Missing documentation for "value".
+// dist/index.d.ts:477:1 - (ae-undocumented) Missing documentation for "KafkaTransportOptions".
+// dist/index.d.ts:522:5 - (ae-undocumented) Missing documentation for "processing".
+// dist/index.d.ts:527:5 - (ae-undocumented) Missing documentation for "restart".
+// dist/index.d.ts:578:5 - (ae-undocumented) Missing documentation for "name".
+// dist/index.d.ts:579:5 - (ae-undocumented) Missing documentation for "system".
+// dist/index.d.ts:605:5 - (ae-undocumented) Missing documentation for "publish".
 
 // (No @packageDocumentation comment for this package)
 
@@ -601,6 +613,7 @@ type  KafkaRunConfig
 type  KafkaTransportOptions
 type  PlainJsonDecoderOptions
 type  PlainJsonRecord
+value EventTooLargeError
 value GroupJoinTimeoutError
 value HandlerFailedError
 value InvalidKafkaMessageError

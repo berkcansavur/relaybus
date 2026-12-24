@@ -1,4 +1,5 @@
 export {
+  EventTooLargeError,
   GroupJoinTimeoutError,
   HandlerFailedError,
   InvalidKafkaMessageError,

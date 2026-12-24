@@ -17,6 +17,16 @@ export class UnencodableEventError extends NonRetryableError {
   override readonly code: string = 'RELAYBUS_KAFKA_UNENCODABLE_EVENT';
 }
 
+/**
+ * The broker or the client refused an event because it is larger than the topic or producer allows.
+ * The event will not shrink, so it is a {@link NonRetryableError}: it becomes a dead letter you can
+ * requeue after raising the limit, instead of holding back its key for ever.
+ */
+export class EventTooLargeError extends NonRetryableError {
+  override name = 'EventTooLargeError';
+  override readonly code: string = 'RELAYBUS_KAFKA_EVENT_TOO_LARGE';
+}
+
 /** `publish` did not get a broker ack within `publishTimeout`. The outbox retries it. */
 export class PublishTimeoutError extends RelayBusError {
   override name = 'PublishTimeoutError';

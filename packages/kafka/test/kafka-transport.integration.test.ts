@@ -9,6 +9,7 @@ import {
   type InMemoryTransaction,
 } from '@relaybus/core';
 import {
+  EventTooLargeError,
   KafkaTransport,
   type KafkaConsumerConfig,
   type KafkaConsumerLike,
@@ -98,6 +99,40 @@ describe.each(KAFKA_CLIENTS)('KafkaTransport on $name against a real broker', (c
     await producerSide.close();
     await consumerSide.close();
     expect(consumerSide.isConsuming()).toBe(false);
+  });
+
+  it('refuses an oversized event for good and still sends the next one', async () => {
+    const topic = uniqueName('oversized');
+    await createTopics(topic);
+    const { transport } = createTransport();
+    const oversized = createEnvelope({ payload: { text: 'x'.repeat(3_000_000) } });
+    await expect(transport.publish(oversized, topic)).rejects.toThrow(EventTooLargeError);
+    await transport.publish(createEnvelope(), topic);
+    expect(await readRaw(topic, 1)).toMatchObject([{ value: '{"orderId":"1"}' }]);
+    await transport.close();
+  });
+
+  it('never refuses for good events that only exceed the topic limit as one batch', async () => {
+    const topic = uniqueName('small-limit');
+    const admin = createClient().admin();
+    await admin.connect();
+    const configEntries = [{ name: 'max.message.bytes', value: '20000' }];
+    await admin.createTopics({
+      waitForLeaders: true,
+      topics: [{ topic, numPartitions: 1, configEntries }],
+    });
+    await admin.disconnect();
+    const { transport } = createTransport();
+    await transport.publish(createEnvelope(), topic);
+    const event = () => createEnvelope({ payload: { text: 'x'.repeat(5_000) } });
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () => transport.publish(event(), topic)),
+    );
+    for (const result of results) {
+      expect(result).not.toMatchObject({ reason: expect.any(NonRetryableError) });
+    }
+    await transport.publish(event(), topic);
+    await transport.close();
   });
 
   it('keeps the order of events that share a key', async () => {

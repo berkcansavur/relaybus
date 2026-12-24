@@ -24,6 +24,8 @@ Each handler has its own delivery record, so one failing handler never re-runs t
 async reserveStock(event: EventEnvelope<{ orderId: string }>) {}
 ```
 
+`concurrency` caps how many deliveries of the handler run at once per process. It reserves nothing: handlers share the dispatcher's slots, and the one that waited longest for a claim goes first. Handlers without `concurrency` count as one here and take their due deliveries together, oldest first, so a backlog of one can hold back the others among them. Each handler with `concurrency` costs a claim query of its own per round, one after the other, so with dozens of them claims get slower: set it only where a cap is needed. Give a handler with large backlogs a `concurrency` below the dispatcher's.
+
 Register every handler in each process that publishes the event: deliveries are created at publish time.
 
 ## Routes are deliveries too

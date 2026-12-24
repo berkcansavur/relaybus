@@ -197,6 +197,11 @@ describe('retry policy', () => {
     expect(computeRetryDelay(full, 1)).toBeLessThanOrEqual(1_000);
   });
 
+  it('stays at zero for a zero delay however often it was retried', () => {
+    const policy = createRetryPolicy({ attempts: Infinity, initialDelay: 0, jitter: 'none' });
+    expect(computeRetryDelay(policy, 5_000)).toBe(0);
+  });
+
   it('keeps every delay within [0, maxDelay]', () => {
     fc.assert(
       fc.property(

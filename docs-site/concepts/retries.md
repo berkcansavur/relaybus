@@ -27,7 +27,7 @@ A handler `timeout` aborts `context.signal`. Use the signal to stop work when a 
 
 ## Routes
 
-Routes to Kafka or RabbitMQ retry without a limit by default (1 second initial delay, factor 2, capped at 5 minutes) so a broker outage only delays events.
+Routes to Kafka or RabbitMQ retry without a limit by default (1 second initial delay, factor 2, capped at 5 minutes) so a broker outage only delays events. An event Kafka refuses as too large is dead-lettered at once (`EventTooLargeError`), because retrying cannot help. The Confluent client batches concurrent sends and Kafka checks the size of the batch, so there an event is dead-lettered only when it was refused alone, and never with a `producer` of your own; until then it is retried.
 
 ## Retries and ordering
 

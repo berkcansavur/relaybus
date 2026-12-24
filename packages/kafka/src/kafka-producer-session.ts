@@ -1,9 +1,19 @@
-import { systemClock } from '@relaybus/core';
+import { systemClock, toErrorInfo } from '@relaybus/core';
 import { schedule, type CancelTimer } from '@relaybus/core/internal';
-import { PublishTimeoutError, TransportClosedError } from './errors.js';
+import { EventTooLargeError, PublishTimeoutError, TransportClosedError } from './errors.js';
 import type { KafkaProducerLike, KafkaProducerRecord } from './kafka-client.js';
 import type { KafkaInjectedProducer } from './kafka-options.js';
 import type { KafkaSettings } from './kafka-settings.js';
+
+/** Kafka protocol codes, which both clients report as `code`. */
+const MESSAGE_TOO_LARGE = 10;
+const RECORD_LIST_TOO_LARGE = 18;
+const TOO_LARGE_CODES: readonly unknown[] = [MESSAGE_TOO_LARGE, RECORD_LIST_TOO_LARGE];
+
+/** One send without an answer yet, and whether another to its topic overlapped it. */
+interface Sending {
+  shared: boolean;
+}
 
 /** A producer as the transport uses it once connected: it sends, and closing disconnects it. */
 export type SessionProducer = Pick<KafkaProducerLike, 'send' | 'disconnect'>;
@@ -18,6 +28,8 @@ export class KafkaProducerSession {
   readonly #isClosed: () => boolean;
   #producer: Promise<SessionProducer> | undefined;
   #connected = false;
+  /** The sends without an answer yet, by topic. */
+  readonly #sending = new Map<string, Set<Sending>>();
 
   constructor(settings: KafkaSettings, isClosed: () => boolean) {
     this.#settings = settings;
@@ -64,13 +76,49 @@ export class KafkaProducerSession {
         delayMs: timings.publishTimeoutMs,
       });
     });
-    const sending = producer.send(this.#settings.dialect.record(record));
-    sending.catch(() => undefined);
     try {
-      await Promise.race([sending, timeout]);
+      await Promise.race([this.#sendRecord(producer, record), timeout]);
     } finally {
       cancel?.();
     }
+  }
+
+  /**
+   * Turns a refusal for size into an {@link EventTooLargeError} when it is certainly about this record:
+   * the broker checks its limit against a whole batch, so a record batched with others may well fit alone.
+   */
+  async #sendRecord(producer: SessionProducer, record: KafkaProducerRecord): Promise<void> {
+    const { topic } = record;
+    const sending: Sending = { shared: false };
+    const others = this.#sending.get(topic) ?? new Set();
+    this.#sending.set(topic, others);
+    others.add(sending);
+    if (others.size > 1) {
+      for (const each of others) {
+        each.shared = true;
+      }
+    }
+    try {
+      await producer.send(this.#settings.dialect.record(record));
+    } catch (error) {
+      if (isTooLarge(error) && this.#wasSentAlone(sending)) {
+        throw new EventTooLargeError(
+          `Transport '${this.#settings.name}' cannot send to topic '${topic}': ${toErrorInfo(error).message}`,
+        );
+      }
+      throw error;
+    } finally {
+      others.delete(sending);
+      if (others.size === 0) {
+        this.#sending.delete(topic);
+      }
+    }
+  }
+
+  /** Whether no other record can have been in the batch. Nobody knows what else an injected producer sends. */
+  #wasSentAlone(sending: Sending): boolean {
+    const { dialect, injectedProducer } = this.#settings;
+    return !dialect.batchesSends || (injectedProducer === undefined && !sending.shared);
   }
 
   async #open(): Promise<SessionProducer> {
@@ -97,4 +145,8 @@ function withoutLifecycle(producer: KafkaInjectedProducer): SessionProducer {
     send: (record) => producer.send(record),
     disconnect: () => Promise.resolve(),
   };
+}
+
+function isTooLarge(error: unknown): boolean {
+  return TOO_LARGE_CODES.includes((error as { code?: unknown } | undefined)?.code);
 }
