@@ -8,6 +8,7 @@ import {
 import type { PostgresParameter } from './executor.js';
 import { type PostgresStoreState } from './postgres-store-state.js';
 import { parseLeaseToken, readCount, type LaneLease } from './row-mapping.js';
+import { toStorableJson } from './unstorable-text.js';
 
 /**
  * Ends and renews claims for {@link PostgresEventStore}: every statement is fenced by the lane
@@ -56,14 +57,14 @@ export class PostgresCompletion<TTransaction> extends LeaseSettlement<LaneLease>
       return this.#changed(completion.reschedule, [
         ...fence,
         change.availableAt.toISOString(),
-        JSON.stringify(change.error),
+        toStorableJson(change.error),
         change.now.toISOString(),
       ]);
     }
     if (change.kind === 'bury') {
       return this.#changed(completion.bury, [
         ...fence,
-        JSON.stringify(change.error),
+        toStorableJson(change.error),
         change.now.toISOString(),
       ]);
     }

@@ -8,6 +8,7 @@ import { CompositeKey, schedule } from '@relaybus/core/internal';
 import type { PostgresRow } from './executor.js';
 import { type PostgresStoreState } from './postgres-store-state.js';
 import { readCount } from './row-mapping.js';
+import { toEventRowsJson } from './unstorable-text.js';
 
 /**
  * Least time between two wake-up notifications of one store. A transaction that sends `NOTIFY` holds a
@@ -115,7 +116,7 @@ export class PostgresAppend<TTransaction> {
     return this.#state.query({
       sql: this.#state.statements.append.insertFreshEvents,
       parameters: [
-        JSON.stringify(
+        toEventRowsJson(
           plan.events.map((event, ordinal) => ({
             ordinal,
             ...toEventRow(event, { sequence: null, handlers: handlersByEvent.get(event.id) ?? [] }),
