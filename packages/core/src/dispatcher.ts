@@ -42,7 +42,7 @@ export class Dispatcher {
     this.#loop = new ClaimLoop({
       dependencies,
       inFlight: this.#inFlight,
-      planner: new ClaimPlanner(this.#inFlight, dependencies.settings.batchSize),
+      planner: new ClaimPlanner(this.#inFlight),
       shutdown: this.#shutdown,
       start: (delivery) => this.#executor.start(delivery),
     });

@@ -1,47 +1,60 @@
 import type { HandlerRegistration } from '../handler-registry.js';
 import type { InFlightDeliveries } from './in-flight-deliveries.js';
 
-/** One claim of a round: the handlers it claims for and how many deliveries it may take. */
-export interface ClaimPlan {
+/** Handlers claimed for together, and how many deliveries they may take right now. */
+export interface ClaimGroup {
   readonly handlers: string[];
-  readonly limit: number;
+  readonly room: () => number;
 }
 
 /**
- * Splits the free slots of a dispatcher into claims: one per handler with a concurrency limit and
- * room left, then one for every handler without a limit. A round never asks for more than a batch.
+ * Splits the claims of a dispatcher by concurrency limit: one group per handler with a limit, and one
+ * for every handler without. A group may use all the free slots, so the group claimed for longest ago
+ * goes first: one with a backlog cannot keep the others from being claimed for.
  */
 export class ClaimPlanner {
   readonly #inFlight: InFlightDeliveries;
-  readonly #batchSize: number;
+  /** The turn each group was last claimed for in, by its first handler. */
+  readonly #lastTurns = new Map<string, number>();
+  #turn = 0;
 
-  constructor(inFlight: InFlightDeliveries, batchSize: number) {
+  constructor(inFlight: InFlightDeliveries) {
     this.#inFlight = inFlight;
-    this.#batchSize = batchSize;
   }
 
-  /** One claim for handlers without a concurrency limit, one per limited handler with room. */
-  plan(registrations: readonly HandlerRegistration[], freeSlots: number): ClaimPlan[] {
-    let free = Math.min(freeSlots, this.#batchSize);
-    const plans: ClaimPlan[] = [];
-    const unlimited = registrations.filter((registration) => registration.concurrency === null);
+  /** The groups with room, the one claimed for longest ago first. Taking a group uses up its turn. */
+  *nextRound(registrations: readonly HandlerRegistration[]): Generator<ClaimGroup> {
+    const groups = this.#groups(registrations)
+      .filter((group) => group.room() > 0)
+      .sort((one, other) => this.#lastTurnOf(one) - this.#lastTurnOf(other));
+    for (const group of groups) {
+      this.#turn += 1;
+      this.#lastTurns.set(group.handlers[0]!, this.#turn);
+      yield group;
+    }
+  }
+
+  #lastTurnOf(group: ClaimGroup): number {
+    return this.#lastTurns.get(group.handlers[0]!) ?? 0;
+  }
+
+  #groups(registrations: readonly HandlerRegistration[]): ClaimGroup[] {
+    const groups: ClaimGroup[] = [];
+    const unlimited: string[] = [];
     for (const registration of registrations) {
-      if (registration.concurrency === null || free === 0) {
-        continue;
-      }
-      const room = registration.concurrency - this.#inFlight.countOf(registration);
-      const limit = Math.min(room, free);
-      if (limit > 0) {
-        plans.push({ handlers: [...registration.claimIds], limit });
-        free -= limit;
+      const { concurrency, claimIds } = registration;
+      if (concurrency === null) {
+        unlimited.push(...claimIds);
+      } else {
+        groups.push({
+          handlers: [...claimIds],
+          room: () => concurrency - this.#inFlight.countOf(registration),
+        });
       }
     }
-    if (unlimited.length > 0 && free > 0) {
-      plans.push({
-        handlers: unlimited.flatMap((registration) => registration.claimIds),
-        limit: free,
-      });
+    if (unlimited.length > 0) {
+      groups.push({ handlers: unlimited, room: () => Number.POSITIVE_INFINITY });
     }
-    return plans;
+    return groups;
   }
 }

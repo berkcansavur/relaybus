@@ -26,10 +26,9 @@ const QUIET_REFILL_MS = 10;
  */
 const REFILL_FRACTION = 0.7;
 
-/** What one round of claims asked for and got. */
+/** Whether one round of claims got as many deliveries as it could take, so the store may have more. */
 interface ClaimRound {
-  readonly requested: number;
-  readonly claimed: number;
+  readonly filled: boolean;
 }
 
 /** What the loop needs from the dispatcher. */
@@ -124,7 +123,7 @@ export class ClaimLoop {
   async run(): Promise<void> {
     let minimumFree = 1;
     while (this.#running) {
-      let round: ClaimRound = { requested: 0, claimed: 0 };
+      let round: ClaimRound = { filled: false };
       if (this.#freeSlots() >= minimumFree) {
         try {
           round = await this.claimAndStart();
@@ -132,11 +131,7 @@ export class ClaimLoop {
           this.#parts.dependencies.notifier.failure('claim', error);
         }
       }
-      if (
-        round.requested > 0 &&
-        round.claimed === round.requested &&
-        this.#freeSlots() >= this.#refillThreshold
-      ) {
+      if (round.filled && this.#freeSlots() >= this.#refillThreshold) {
         minimumFree = this.#refillThreshold;
         continue;
       }
@@ -163,40 +158,61 @@ export class ClaimLoop {
     }
   }
 
-  /** Claims for every handler with room and starts what was claimed. */
+  /**
+   * Claims for every handler with room and starts what was claimed, at most a batch in all. Slots a
+   * claim left empty go to the next handlers of the round.
+   */
   async claimAndStart(): Promise<ClaimRound & { readonly started: InFlightDelivery[] }> {
     const { dependencies, planner, shutdown, start } = this.#parts;
-    const { store, registry, clock, settings, observation } = dependencies;
+    const { registry, settings } = dependencies;
     const started: InFlightDelivery[] = [];
-    let requested = 0;
-    for (const request of planner.plan(registry.all(), this.#freeSlots())) {
-      const now = clock.now();
-      const wakeGeneration = this.#wakeGeneration;
-      this.#lastClaimStartedAt = Date.now();
-      this.#quietRefillTimer?.();
-      this.#quietRefillTimer = undefined;
-      requested += request.limit;
-      const claim = {
-        handlers: request.handlers,
-        limit: request.limit,
-        leaseOwner: settings.owner,
-        leaseExpiresAt: new Date(now.getTime() + settings.leaseDurationMs),
-        now,
-      };
-      const claimed = await (observation === undefined
-        ? store.claim(claim)
-        : observation.claim(store, claim));
-      // A wake-up that arrived while the claim ran may have brought what this claim could not see.
-      this.#markExhausted(
-        request.handlers,
-        claimed.length < request.limit && wakeGeneration === this.#wakeGeneration,
-      );
+    const budget = shutdown.abandoned ? 0 : Math.min(this.#freeSlots(), settings.batchSize);
+    let remaining = budget;
+    const looping = this.#running;
+    // Once, before the first claim: a slot freed during the round may belong to a handler it already passed.
+    this.#quietRefillTimer?.();
+    this.#quietRefillTimer = undefined;
+    for (const { handlers, room } of budget > 0 ? planner.nextRound(registry.all()) : []) {
+      const claimed = await this.#claim(handlers, Math.min(room(), remaining));
       // A claim that answers after a stop gave up is left to lease expiry: the store may be closed.
       for (const delivery of shutdown.abandoned ? [] : claimed) {
         started.push(start(delivery));
       }
+      remaining -= claimed.length;
+      if (remaining === 0 || this.#stoppedSince(looping)) {
+        // Before the next group is taken, which would use up its turn, and never after a stop.
+        break;
+      }
     }
-    return { requested, claimed: started.length, started };
+    return { filled: budget > 0 && remaining === 0, started };
+  }
+
+  /** Whether a stop ended the loop this round began in, or gave up: the store may be closed. */
+  #stoppedSince(looping: boolean): boolean {
+    return this.#parts.shutdown.abandoned || (looping && !this.#running);
+  }
+
+  async #claim(handlers: string[], limit: number): Promise<ClaimedDelivery[]> {
+    const { store, clock, settings, observation } = this.#parts.dependencies;
+    const now = clock.now();
+    const wakeGeneration = this.#wakeGeneration;
+    this.#lastClaimStartedAt = Date.now();
+    const claim = {
+      handlers,
+      limit,
+      leaseOwner: settings.owner,
+      leaseExpiresAt: new Date(now.getTime() + settings.leaseDurationMs),
+      now,
+    };
+    const claimed = await (observation === undefined
+      ? store.claim(claim)
+      : observation.claim(store, claim));
+    // A wake-up that arrived while the claim ran may have brought what this claim could not see.
+    this.#markExhausted(
+      handlers,
+      claimed.length < limit && wakeGeneration === this.#wakeGeneration,
+    );
+    return claimed;
   }
 
   #markExhausted(handlers: readonly string[], exhausted: boolean): void {
