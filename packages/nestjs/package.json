@@ -75,9 +75,9 @@
     "rxjs": "^7.1.0"
   },
   "devDependencies": {
-    "@nestjs/common": "12.2.0",
-    "@nestjs/core": "12.2.0",
-    "@nestjs/testing": "12.2.0",
+    "@nestjs/common": "12.7.6",
+    "@nestjs/core": "12.7.6",
+    "@nestjs/testing": "12.7.6",
     "@relaybus/core": "workspace:*",
     "@relaybus/testing": "workspace:*",
     "reflect-metadata": "0.2.2",
